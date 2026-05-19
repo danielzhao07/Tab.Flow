@@ -1,5 +1,9 @@
 packages:
   - apps/*
 
+allowBuilds:
+  esbuild: set this to true or false
+  spawn-sync: set this to true or false
+
 onlyBuiltDependencies:
   - esbuild
