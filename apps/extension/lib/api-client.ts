@@ -4,7 +4,7 @@
  */
 import { getValidToken } from './auth';
 
-const DEFAULT_API_URL = 'https://tabflow-production-c1a2.up.railway.app';
+const DEFAULT_API_URL = 'https://tabflow-api.onrender.com';
 
 export async function getApiUrl(): Promise<string> {
   const result = await chrome.storage.local.get('tabflow_api_url');

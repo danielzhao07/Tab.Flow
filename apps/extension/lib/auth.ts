@@ -136,7 +136,7 @@ export async function signIn(identityProvider?: string): Promise<TokenSet> {
 
   // Exchange code via backend (backend holds the client secret)
   const stored = await chrome.storage.local.get('tabflow_api_url');
-  const apiUrl = (stored['tabflow_api_url'] as string) ?? 'https://tabflow-production-c1a2.up.railway.app';
+  const apiUrl = (stored['tabflow_api_url'] as string) ?? 'https://tabflow-api.onrender.com';
   const tokenRes = await fetch(`${apiUrl}/api/auth/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -166,7 +166,7 @@ export async function signIn(identityProvider?: string): Promise<TokenSet> {
 
 async function getApiBaseUrl(): Promise<string> {
   const result = await chrome.storage.local.get('tabflow_api_url');
-  return (result['tabflow_api_url'] as string) ?? 'https://tabflow-production-c1a2.up.railway.app';
+  return (result['tabflow_api_url'] as string) ?? 'https://tabflow-api.onrender.com';
 }
 
 async function apiPost(path: string, body: object): Promise<any> {
