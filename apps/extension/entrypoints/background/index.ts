@@ -50,12 +50,23 @@ function openAuthWindow(): Promise<{ success: boolean; tokenSet?: TokenSet; erro
 // Thumbnail cache: tabId → JPEG dataUrl (max 40 entries, persisted to storage.local)
 const tabThumbnails = new Map<number, string>();
 
+// OG image cache: tabId → image URL extracted from og:image / twitter:image meta tags.
+// Used as a fallback preview when no real screenshot is available.
+// Keyed by URL so we can preserve across tabId changes for the same page.
+const tabOgImages = new Map<number, string>();
+const ogImageByUrl = new Map<string, string>();
+
 async function loadCachedThumbnails() {
   try {
-    const result = await chrome.storage.local.get('tabflow_thumbnails');
+    const result = await chrome.storage.local.get(['tabflow_thumbnails', 'tabflow_og_by_url']);
     if (result.tabflow_thumbnails) {
       for (const [k, v] of Object.entries(result.tabflow_thumbnails as Record<string, string>)) {
         tabThumbnails.set(Number(k), v);
+      }
+    }
+    if (result.tabflow_og_by_url) {
+      for (const [k, v] of Object.entries(result.tabflow_og_by_url as Record<string, string>)) {
+        ogImageByUrl.set(k, v);
       }
     }
   } catch { /* ignore */ }
@@ -63,6 +74,69 @@ async function loadCachedThumbnails() {
 
 function persistThumbnails() {
   chrome.storage.local.set({ tabflow_thumbnails: Object.fromEntries(tabThumbnails) }).catch(() => {});
+}
+
+function persistOgImagesByUrl() {
+  // Cap to ~500 entries to avoid unbounded growth
+  if (ogImageByUrl.size > 500) {
+    const excess = ogImageByUrl.size - 500;
+    let i = 0;
+    for (const k of ogImageByUrl.keys()) {
+      if (i++ >= excess) break;
+      ogImageByUrl.delete(k);
+    }
+  }
+  chrome.storage.local.set({ tabflow_og_by_url: Object.fromEntries(ogImageByUrl) }).catch(() => {});
+}
+
+// Fetch og:image / twitter:image meta tags for the given tabIds in parallel.
+// Updates tabOgImages cache and returns the new entries.
+async function fetchOgImagesForTabs(tabIds: number[]): Promise<Record<number, string>> {
+  const collected: Record<number, string> = {};
+  await Promise.all(tabIds.map(async (tabId) => {
+    try {
+      const tab = await chrome.tabs.get(tabId).catch(() => null);
+      if (!tab?.url || !canSendMessage(tab.url)) return;
+
+      // URL-level cache hit: skip the script injection
+      const cachedByUrl = ogImageByUrl.get(tab.url);
+      if (cachedByUrl) {
+        tabOgImages.set(tabId, cachedByUrl);
+        collected[tabId] = cachedByUrl;
+        return;
+      }
+
+      const results = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => {
+          const pick = (sel: string) =>
+            (document.querySelector(sel) as HTMLMetaElement | null)?.content || '';
+          const candidates = [
+            pick('meta[property="og:image"]'),
+            pick('meta[name="og:image"]'),
+            pick('meta[property="og:image:url"]'),
+            pick('meta[name="twitter:image"]'),
+            pick('meta[name="twitter:image:src"]'),
+            pick('meta[property="twitter:image"]'),
+          ].filter(Boolean);
+          if (!candidates.length) return '';
+          try {
+            return new URL(candidates[0], location.href).toString();
+          } catch {
+            return candidates[0];
+          }
+        },
+      });
+      const url = results?.[0]?.result;
+      if (typeof url === 'string' && url) {
+        tabOgImages.set(tabId, url);
+        if (tab.url) ogImageByUrl.set(tab.url, url);
+        collected[tabId] = url;
+      }
+    } catch { /* restricted page or tab closed */ }
+  }));
+  if (Object.keys(collected).length > 0) persistOgImagesByUrl();
+  return collected;
 }
 
 // Track whether the HUD overlay is currently visible (skip captures while it's showing)
@@ -428,7 +502,23 @@ export default defineBackground(() => {
           // Small delay so the page has time to paint before we screenshot
           setTimeout(() => captureThumbnail(tabId, tab.windowId), 300);
         }
+        // Refresh og:image cache for this tab — URL may have changed
+        if (tab?.url && canSendMessage(tab.url)) {
+          fetchOgImagesForTabs([tabId]).then((newOg) => {
+            if (hudVisible && hudTabId && newOg[tabId]) {
+              chrome.tabs.sendMessage(hudTabId, {
+                type: 'og-images-updated',
+                ogImages: Object.fromEntries(tabOgImages),
+              }).catch(() => {});
+            }
+          });
+        }
       } catch { /* tab may be gone */ }
+    }
+
+    // URL changed → invalidate stored og:image for this tabId (the new URL may have a different og:image)
+    if (changeInfo.url !== undefined) {
+      tabOgImages.delete(tabId);
     }
   });
 
@@ -441,6 +531,7 @@ export default defineBackground(() => {
     const closedTitle = mruList.find((t) => t.tabId === tabId)?.title ?? '';
     await removeTab(tabId);
     if (tabThumbnails.delete(tabId)) persistThumbnails();
+    tabOgImages.delete(tabId);
     broadcastSpecific({ type: 'tab-removed', tabId, title: closedTitle });
 
     // If the HUD was open on the tab that just closed, reopen it on the new active tab
@@ -665,15 +756,8 @@ export default defineBackground(() => {
             hudHideTime = Date.now();
           }
         });
-        // Capture thumbnails in background and push when ready
-        captureAllWindowsActiveTabs(true).then(() => {
-          if (hudVisible && hudTabId) {
-            chrome.tabs.sendMessage(hudTabId, {
-              type: 'thumbnails-updated',
-              thumbnails: Object.fromEntries(tabThumbnails),
-            }).catch(() => {});
-          }
-        });
+        // Capture thumbnails + og:images in background; stream updates as they arrive
+        refreshPreviewsForHud();
         return;
       }
 
@@ -705,17 +789,9 @@ export default defineBackground(() => {
             hudHideTime = Date.now();
           }
         });
-        // Capture thumbnails in the background AFTER the HUD opens.
-        // Once captures complete, push updated thumbnails to the HUD.
+        // Stream thumbnail + og:image updates to the HUD as they arrive.
         if (!wasVisible) {
-          captureAllWindowsActiveTabs(true).then(() => {
-            if (hudVisible && hudTabId) {
-              chrome.tabs.sendMessage(hudTabId, {
-                type: 'thumbnails-updated',
-                thumbnails: Object.fromEntries(tabThumbnails),
-              }).catch(() => {});
-            }
-          });
+          refreshPreviewsForHud();
         }
       }
     }
@@ -1453,7 +1529,28 @@ export default defineBackground(() => {
     // Return all cached tab thumbnails. Captures happen BEFORE the HUD opens
     // (in the toggle handler) so the cache is already fresh here.
     if (message.type === 'get-all-thumbnails') {
-      sendResponse({ thumbnails: Object.fromEntries(tabThumbnails) });
+      sendResponse({
+        thumbnails: Object.fromEntries(tabThumbnails),
+        ogImages: Object.fromEntries(tabOgImages),
+      });
+    }
+
+    // Fetch og:image fallback previews for the given tabIds (or all tabs if omitted)
+    if (message.type === 'fetch-og-images') {
+      (async () => {
+        const tabIds: number[] = Array.isArray(message.payload?.tabIds)
+          ? message.payload.tabIds
+          : (await chrome.tabs.query({})).map((t) => t.id!).filter(Boolean);
+        const newOg = await fetchOgImagesForTabs(tabIds);
+        sendResponse({ ogImages: newOg });
+        if (hudVisible && hudTabId && Object.keys(newOg).length > 0) {
+          chrome.tabs.sendMessage(hudTabId, {
+            type: 'og-images-updated',
+            ogImages: Object.fromEntries(tabOgImages),
+          }).catch(() => {});
+        }
+      })();
+      return true;
     }
 
     // Extract meta descriptions + og:description + h1 from specific tabs
@@ -1734,7 +1831,9 @@ async function captureThumbnail(tabId: number, windowId: number, force = false) 
 
 // Capture the active tab in every open window. Used on startup and before
 // the HUD opens so that thumbnails are available immediately for all windows.
-async function captureAllWindowsActiveTabs(force = false) {
+// When pushIncremental=true, sends a thumbnails-updated message to the HUD
+// after EACH window's capture finishes (instead of waiting for all).
+async function captureAllWindowsActiveTabs(force = false, pushIncremental = false) {
   try {
     const windows = await chrome.windows.getAll({ windowTypes: ['normal'] });
     await Promise.all(windows.map(async (win) => {
@@ -1744,9 +1843,40 @@ async function captureAllWindowsActiveTabs(force = false) {
         // Skip the tab that has the HUD open — otherwise the overlay appears in the screenshot
         if (hudVisible && active.id === hudTabId) return;
         await captureThumbnail(active.id, win.id, force);
+        if (pushIncremental && hudVisible && hudTabId) {
+          chrome.tabs.sendMessage(hudTabId, {
+            type: 'thumbnails-updated',
+            thumbnails: Object.fromEntries(tabThumbnails),
+          }).catch(() => {});
+        }
       }
     }));
   } catch { /* windows/tabs may be unavailable */ }
+}
+
+// Called when the HUD opens — kicks off fresh captures + og:image fetches in
+// parallel and streams results to the HUD as soon as each piece is ready.
+function refreshPreviewsForHud() {
+  // 1. Active-tab screenshots — incremental push per window
+  captureAllWindowsActiveTabs(true, true);
+
+  // 2. og:image fallback for tabs without a captured thumbnail
+  (async () => {
+    try {
+      const allTabs = await chrome.tabs.query({});
+      const tabIds = allTabs
+        .filter((t) => t.id !== undefined && canSendMessage(t.url) && !tabThumbnails.has(t.id))
+        .map((t) => t.id!);
+      if (tabIds.length === 0) return;
+      const newOg = await fetchOgImagesForTabs(tabIds);
+      if (hudVisible && hudTabId && Object.keys(newOg).length > 0) {
+        chrome.tabs.sendMessage(hudTabId, {
+          type: 'og-images-updated',
+          ogImages: Object.fromEntries(tabOgImages),
+        }).catch(() => {});
+      }
+    } catch { /* ignore */ }
+  })();
 }
 
 // Check if we can send messages to a tab (content scripts can't run on these URLs)

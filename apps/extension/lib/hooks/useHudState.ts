@@ -94,6 +94,10 @@ export interface HudState {
   thumbnails: Map<number, string>;
   setThumbnails: Dispatch<SetStateAction<Map<number, string>>>;
 
+  // OG image fallback previews (tabId → image URL)
+  ogImages: Map<number, string>;
+  setOgImages: Dispatch<SetStateAction<Map<number, string>>>;
+
   // Closing animation
   closingTabIds: Set<number>;
   setClosingTabIds: Dispatch<SetStateAction<Set<number>>>;
@@ -134,6 +138,7 @@ export function useHudState(): HudState {
   const [otherWindows, setOtherWindows] = useState<OtherWindow[]>([]);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; tabId: number } | null>(null);
   const [thumbnails, setThumbnails] = useState<Map<number, string>>(new Map());
+  const [ogImages, setOgImages] = useState<Map<number, string>>(new Map());
   const [groupFilter, setGroupFilter] = useState<Set<number>>(new Set());
   const [closingTabIds, setClosingTabIds] = useState<Set<number>>(new Set());
   const [undoStack, setUndoStack] = useState<UndoRecord[]>([]);
@@ -331,6 +336,7 @@ export function useHudState(): HudState {
     undoStack, setUndoStack,
     contextMenu, setContextMenu,
     thumbnails, setThumbnails,
+    ogImages, setOgImages,
     displayTabs, duplicateMap, duplicateUrls, duplicateCount,
     isCommandMode, commandQuery,
     fetchTabs, fetchRecentTabs, loadUndoStack,

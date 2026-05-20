@@ -22,6 +22,7 @@ interface TabGridProps {
   actions: TabActions;
   onColsComputed?: (cols: number) => void;
   thumbnails?: Map<number, string>;
+  ogImages?: Map<number, string>;
   closingTabIds?: Set<number>;
   onContextMenuOpen?: (x: number, y: number, items: ContextMenuItem[]) => void;
 }
@@ -31,7 +32,7 @@ const FOLDER_TAB_H_COMPACT  = 18;
 
 export function TabGrid({
   tabs, selectedIndex, selectedTabs, bookmarkedUrls, duplicateUrls,
-  notesMap, actions, onColsComputed, thumbnails, closingTabIds, onContextMenuOpen,
+  notesMap, actions, onColsComputed, thumbnails, ogImages, closingTabIds, onContextMenuOpen,
 }: TabGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dragFromRef = useRef<number | null>(null);
@@ -279,6 +280,7 @@ export function TabGrid({
         isDuplicate={duplicateUrls.has(tab.url)}
         note={notesMap.get(tab.url)}
         thumbnail={thumbnails?.get(tab.tabId)}
+        ogImage={ogImages?.get(tab.tabId)}
         selectedTabsCount={effectiveSelectedCount}
         onSwitch={actions.switchToTab}
         onClose={actions.closeTab}

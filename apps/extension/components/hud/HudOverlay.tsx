@@ -109,6 +109,11 @@ export function HudOverlay() {
               Object.entries(res.thumbnails).map(([k, v]) => [Number(k), v as string])
             ));
           }
+          if (res?.ogImages) {
+            s.setOgImages(new Map(
+              Object.entries(res.ogImages).map(([k, v]) => [Number(k), v as string])
+            ));
+          }
         }).catch(() => {});
         getStoredTokens().then(setAuthUser);
       });
@@ -181,6 +186,11 @@ export function HudOverlay() {
       if (message.type === 'thumbnails-updated' && s.visible && (message as any).thumbnails) {
         s.setThumbnails(new Map(
           Object.entries((message as any).thumbnails).map(([k, v]) => [Number(k), v as string])
+        ));
+      }
+      if (message.type === 'og-images-updated' && s.visible && (message as any).ogImages) {
+        s.setOgImages(new Map(
+          Object.entries((message as any).ogImages).map(([k, v]) => [Number(k), v as string])
         ));
       }
       if (message.type === 'workspace-updated' && s.visible) {
@@ -596,6 +606,7 @@ export function HudOverlay() {
               actions={a}
               onColsComputed={onColsComputed}
               thumbnails={s.thumbnails}
+              ogImages={s.ogImages}
               closingTabIds={s.closingTabIds}
               onContextMenuOpen={(x, y, items) => setCtxMenu({ x, y, items })}
             />

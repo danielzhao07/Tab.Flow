@@ -17,6 +17,7 @@ interface GridCardProps {
   isDuplicate: boolean;
   note?: string;
   thumbnail?: string;
+  ogImage?: string;
   selectedTabsCount: number;
   onSwitch: (tabId: number) => void;
   onClose: (tabId: number) => void;
@@ -57,7 +58,7 @@ function domainColor(domain: string): string {
 const { Pin: IcoPin, Copy: IcoDuplicate, Window: IcoWindow, Reload: IcoReload, X: IcoClose, Grid: IcoGroup, Bookmark: IcoBookmark, Volume: IcoVolume } = MenuIcons;
 
 export function GridCard({
-  tab, index, isSelected, isMultiSelected, isBookmarked, isDuplicate, note, thumbnail,
+  tab, index, isSelected, isMultiSelected, isBookmarked, isDuplicate, note, thumbnail, ogImage,
   selectedTabsCount, onSwitch, onClose, onTogglePin, onToggleSelect,
   onDuplicate, onMoveToNewWindow, onReload, onToggleBookmark, onToggleMute,
   onGroupTab, onUngroupTab, onCloseSelected, onGroupSelected, onUngroupSelected, onMoveSelectedToNewWindow,
@@ -65,6 +66,7 @@ export function GridCard({
   hasGroupedInSelection, animDelay = 0, onContextMenuOpen,
 }: GridCardProps) {
   const [faviconError, setFaviconError] = useState(false);
+  const [ogImageError, setOgImageError] = useState(false);
 
   const domain = getDomain(tab.url);
   const color = domainColor(domain);
@@ -292,6 +294,13 @@ export function GridCard({
               src={thumbnail}
               alt=""
               className="absolute inset-0 w-full h-full object-cover"
+            />
+          ) : ogImage && !ogImageError ? (
+            <img
+              src={ogImage}
+              alt=""
+              className="absolute inset-0 w-full h-full object-cover"
+              onError={() => setOgImageError(true)}
             />
           ) : (
             <div
