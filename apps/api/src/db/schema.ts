@@ -3,7 +3,7 @@
  * Uses Drizzle ORM with PostgreSQL + pgvector for AI embeddings.
  */
 import { pgTable, uuid, text, timestamp, integer, jsonb, real, index, varchar } from 'drizzle-orm/pg-core';
-// Note: userId columns intentionally have no FK to users — they store Cognito subs directly.
+// Note: userId columns intentionally have no FK to users - they store Cognito subs directly.
 
 // ---- Users ----
 export const users = pgTable('users', {

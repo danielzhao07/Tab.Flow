@@ -61,7 +61,7 @@ export function GroupSuggestions({
     return [...groups.values()].slice(0, 6);
   }, [tabs]);
 
-  // Use intersection with current tabs — avoids stale IDs from closed tabs inflating the count
+  // Use intersection with current tabs - avoids stale IDs from closed tabs inflating the count
   const effectiveSelectedCount = tabs.filter((t) => selectedTabs?.has(t.tabId)).length;
   const hasMultiSelect = effectiveSelectedCount > 1;
   const hasGroupedInSelection = hasMultiSelect && tabs.some((t) => selectedTabs!.has(t.tabId) && !!t.groupId);

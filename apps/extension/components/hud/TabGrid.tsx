@@ -36,9 +36,14 @@ export function TabGrid({
 }: TabGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dragFromRef = useRef<number | null>(null);
+  // Synchronous source-tab id ref so onDragOver doesn't depend on context state propagation.
+  const dragSourceTabIdRef = useRef<number | null>(null);
+  const dragSourceTabIdsRef = useRef<number[]>([]);
   const [containerSize, setContainerSize] = useState({ w: 0, h: 0 });
   const drag = useDragContext();
   const [dropGroupId, setDropGroupId] = useState<number | null>(null);
+  // Hover state for tab to tab group creation. Set when Shift is held over a different tab.
+  const [groupTargetTabId, setGroupTargetTabId] = useState<number | null>(null);
 
   // Measure immediately on mount (before paint) to avoid layout flash.
   // Falls back to rAF in case the flex parent hasn't been sized yet on the first commit.
@@ -141,7 +146,7 @@ export function TabGrid({
   // Report computed cols to parent for keyboard navigation sync
   useEffect(() => { onColsComputed?.(cols); }, [cols, onColsComputed]);
 
-  // Don't render grid until container is measured — prevents layout flash on first open
+  // Don't render grid until container is measured - prevents layout flash on first open
   if (containerSize.w === 0) {
     return <div ref={containerRef} className="w-full h-full" />;
   }
@@ -231,7 +236,7 @@ export function TabGrid({
     });
   }
 
-  // Use the intersection with current tabs — avoids stale IDs from closed tabs inflating the count
+  // Use the intersection with current tabs - avoids stale IDs from closed tabs inflating the count
   const effectiveSelectedCount = tabs.filter((t) => selectedTabs.has(t.tabId)).length;
   const hasGroupedInSelection = tabs.some((t) => selectedTabs.has(t.tabId) && !!t.groupId);
 
@@ -244,31 +249,62 @@ export function TabGrid({
       draggable: true as const,
       onDragStart: (e: React.DragEvent) => {
         dragFromRef.current = fi;
-        // Set drag data to prevent browser from opening images in a new tab
-        e.dataTransfer.setData('text/plain', '');
-        e.dataTransfer.effectAllowed = 'move';
-        // Mark the element as being dragged for CSS styling
-        (e.currentTarget as HTMLElement).setAttribute('data-dragging', 'true');
-        // Populate drag context for cross-component drop targets
+        // Capture source ids in refs so onDragOver and onDrop don't race React state.
         const allSelected = selectedTabs.has(tab.tabId)
           ? tabs.filter((t) => selectedTabs.has(t.tabId)).map((t) => t.tabId)
           : [];
+        dragSourceTabIdRef.current = tab.tabId;
+        dragSourceTabIdsRef.current = allSelected.length > 0 ? allSelected : [tab.tabId];
+        // Set drag data to prevent browser from opening images in a new tab
+        e.dataTransfer.setData('text/plain', '');
+        e.dataTransfer.effectAllowed = 'move';
+        (e.currentTarget as HTMLElement).setAttribute('data-dragging', 'true');
         drag.startDrag(tab.tabId, allSelected);
       },
       onDragEnd: (e: React.DragEvent) => {
         (e.currentTarget as HTMLElement).removeAttribute('data-dragging');
         dragFromRef.current = null;
+        dragSourceTabIdRef.current = null;
+        dragSourceTabIdsRef.current = [];
+        setGroupTargetTabId(null);
         drag.endDrag();
       },
-      onDragOver: (e: React.DragEvent) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; },
+      onDragOver: (e: React.DragEvent) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        const sourceId = dragSourceTabIdRef.current;
+        const groupIntent = (e.shiftKey || e.altKey) && sourceId != null && sourceId !== tab.tabId;
+        if (groupIntent) {
+          if (groupTargetTabId !== tab.tabId) setGroupTargetTabId(tab.tabId);
+        } else if (groupTargetTabId === tab.tabId) {
+          setGroupTargetTabId(null);
+        }
+      },
+      onDragLeave: () => {
+        if (groupTargetTabId === tab.tabId) setGroupTargetTabId(null);
+      },
       onDrop: (e: React.DragEvent) => {
         e.preventDefault();
-        if (dragFromRef.current !== null && dragFromRef.current !== fi) {
-          actions.reorderTabs(dragFromRef.current, fi);
-        }
+        const fromIdx = dragFromRef.current;
+        const sourceId = dragSourceTabIdRef.current;
+        const sourceIds = dragSourceTabIdsRef.current;
         dragFromRef.current = null;
+        dragSourceTabIdRef.current = null;
+        dragSourceTabIdsRef.current = [];
+        setGroupTargetTabId(null);
+        // Shift or Alt drop on a different tab triggers a group.
+        if ((e.shiftKey || e.altKey) && sourceId != null && sourceId !== tab.tabId) {
+          const ids = [...new Set([...sourceIds, tab.tabId])];
+          if (ids.length >= 2) actions.groupTabIds?.(ids);
+          return;
+        }
+        if (fromIdx === null || fromIdx === fi) return;
+        actions.reorderTabs(fromIdx, fi);
       },
     };
+
+    // Outline overlay shown when Shift held over this card during drag.
+    const isGroupTarget = groupTargetTabId === tab.tabId;
 
     const card = (
       <GridCard
@@ -308,7 +344,7 @@ export function TabGrid({
       />
     );
 
-    // Shared closing styles — card fades out and scales down in place
+    // Shared closing styles - card fades out and scales down in place
     // (keeps its layout slot so surrounding cards don't move during the animation)
     const closingStyle = isClosing ? {
       opacity: 0,
@@ -362,12 +398,38 @@ export function TabGrid({
           transform: isCardSelected && !isClosing ? 'scale(1.04)' : undefined,
           // pulsing blue glow for keyboard-selected card (not needed for active tab which has the spin border)
           animation: isCardSelected && !isClosing ? 'selectedGlow 1.5s ease-in-out infinite' : undefined,
-          boxShadow: isCardSelected ? undefined : groupColor ? `0 0 0 1.5px ${groupColor}99` : undefined,
+          boxShadow: isCardSelected
+            ? undefined
+            : isGroupTarget
+              ? '0 0 0 2px rgba(160,140,255,0.85), 0 0 22px rgba(160,140,255,0.45)'
+              : groupColor ? `0 0 0 1.5px ${groupColor}99` : undefined,
+          outline: isGroupTarget ? '2px dashed rgba(180,165,255,0.85)' : undefined,
+          outlineOffset: isGroupTarget ? 2 : undefined,
           ...closingStyle,
         }}
         {...dragHandlers}
       >
         {card}
+        {isGroupTarget && (
+          <div
+            className="absolute pointer-events-none"
+            style={{
+              top: 6,
+              right: 6,
+              padding: '3px 7px',
+              borderRadius: 5,
+              fontSize: 10,
+              fontWeight: 600,
+              background: 'rgba(160,140,255,0.95)',
+              color: 'white',
+              letterSpacing: '0.02em',
+              zIndex: 5,
+              boxShadow: '0 2px 8px rgba(0,0,0,0.4)',
+            }}
+          >
+            + Group
+          </div>
+        )}
       </div>
     );
   };
@@ -394,7 +456,7 @@ export function TabGrid({
           >
             {segments.map((seg, sIdx) => {
               if (!seg.groupId) {
-                // Ungrouped cards — render directly
+                // Ungrouped cards - render directly
                 return seg.cards.map((c) => renderCard(c));
               }
 
@@ -411,7 +473,7 @@ export function TabGrid({
                     backgroundColor: color + '26',
                   }}
                 >
-                  {/* Colored header bar — full width, solid group color, drop target */}
+                  {/* Colored header bar - full width, solid group color, drop target */}
                   {seg.isFirstRow && (
                     <div
                       onDragOver={(e) => {

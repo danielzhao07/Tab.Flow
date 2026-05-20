@@ -19,6 +19,7 @@ export interface TabActions {
   closeSelectedTabs: () => void;
   closeDuplicates: () => void;
   groupSelectedTabs: () => Promise<void>;
+  groupTabIds: (tabIds: number[]) => Promise<void>;
   ungroupSelectedTabs: () => Promise<void>;
   dissolveGroup: (groupId: number) => Promise<void>;
   toggleBookmark: (tabId: number) => Promise<void>;
@@ -71,7 +72,7 @@ export function useTabActions(s: HudState): TabActions {
     // Mark as extension-initiated so the 'tab-removed' broadcast handler skips the toast
     s.pendingExtensionCloseIdsRef.current.add(tabId);
     sendMsg('close-tab', { tabId }).catch(() => toast('Failed to close tab'));
-    // Start exit animation — tab stays in list but renders as closing
+    // Start exit animation - tab stays in list but renders as closing
     s.setClosingTabIds((prev) => new Set([...prev, tabId]));
     // After animation completes, actually remove from state
     setTimeout(() => {
@@ -180,6 +181,28 @@ export function useTabActions(s: HudState): TabActions {
     }, 300);
   }, [s, pushUndo]);
 
+  /**
+   * Group an explicit set of tabs by ID. Used for the drag-tab-onto-tab gesture.
+   * Picks a smart group name from the tab titles and a color based on the dominant domain.
+   */
+  const groupTabIds = useCallback(async (tabIds: number[]) => {
+    if (tabIds.length < 2) return;
+    const tabInfos = tabIds.map((id) => s.tabs.find((t) => t.tabId === id)).filter(Boolean) as TabInfo[];
+    if (tabInfos.length < 2) return;
+    const title = getSmartGroupName(tabInfos);
+    const topDomain = getDomain(tabInfos[0].url);
+    const usedColors = new Set(s.tabs.filter((t) => t.groupColor).map((t) => t.groupColor!));
+    const color = pickGroupColor(topDomain, usedColors);
+    pushUndo({ type: 'group', label: `Grouped ${tabIds.length} tabs`, timestamp: Date.now(), tabIds });
+    try {
+      await sendMsg('group-tabs', { tabIds, title, color });
+      s.fetchTabs();
+    } catch (e) {
+      const toast = (msg: string) => (s as any).addToast?.(msg, 'error');
+      toast('Failed to group tabs');
+    }
+  }, [s, pushUndo]);
+
   const groupSelectedTabs = useCallback(async () => {
     const toast = (msg: string) => (s as any).addToast?.(msg, 'error');
     if (s.selectedTabs.size === 0) return;
@@ -220,7 +243,7 @@ export function useTabActions(s: HudState): TabActions {
     const groups = [...groupMap.values()];
     if (groups.length === 0) return; // nothing to ungroup
     pushUndo({ type: 'ungroup', label: `Ungrouped ${tabIds.length} tabs`, timestamp: Date.now(), groups });
-    // Only send tabs that are actually in a group — chrome.tabs.ungroup throws for ungrouped tabs
+    // Only send tabs that are actually in a group - chrome.tabs.ungroup throws for ungrouped tabs
     const groupedTabIds = groups.flatMap((g) => g.tabIds);
     try {
       await sendMsg('ungroup-tabs', { tabIds: groupedTabIds });
@@ -325,7 +348,7 @@ export function useTabActions(s: HudState): TabActions {
   const groupSuggestionTabs = useCallback(async (tabIds: number[], label: string) => {
     // Expand the suggestion to include related ungrouped tabs that belong in the
     // same group (same domain, brand, semantic category, or keyword overlap).
-    // Only consider tabs in the current window — never pull from other windows.
+    // Only consider tabs in the current window - never pull from other windows.
     const windowTabs = s.currentWindowId
       ? s.tabs.filter((t) => t.windowId === s.currentWindowId)
       : s.tabs;
@@ -461,7 +484,7 @@ export function useTabActions(s: HudState): TabActions {
   }, [s]);
 
   const undo = useCallback(async () => {
-    // Always read the undo stack fresh from chrome.storage — this guarantees
+    // Always read the undo stack fresh from chrome.storage - this guarantees
     // Ctrl+Z works regardless of how long ago the action occurred, which tab
     // the user is on, or whether the React state is stale.
     const stored = await chrome.storage.local.get('tabflow_undo_stack').catch(() => ({}));
@@ -531,7 +554,7 @@ export function useTabActions(s: HudState): TabActions {
         for (const tabId of record.openedTabIds) {
           await chrome.runtime.sendMessage({ type: 'close-tab', payload: { tabId } }).catch(() => {});
         }
-        // 2. Reopen tabs that were closed by the AI (by URL — survives chrome.sessions purge)
+        // 2. Reopen tabs that were closed by the AI (by URL - survives chrome.sessions purge)
         for (const url of (record.closedUrls ?? [])) {
           await chrome.runtime.sendMessage({ type: 'open-url', payload: { url } }).catch(() => {});
         }
@@ -576,7 +599,7 @@ export function useTabActions(s: HudState): TabActions {
   return {
     switchToTab, closeTab, togglePin, toggleSelect, closeSelectedTabs, closeDuplicates,
     groupSelectedTabs, ungroupSelectedTabs, dissolveGroup, toggleBookmark, saveNote,
-    moveToWindow, reorderTabs, toggleMute, closeByDomain, groupSuggestionTabs,
+    moveToWindow, reorderTabs, toggleMute, closeByDomain, groupSuggestionTabs, groupTabIds,
     restoreSession, reopenLastClosed, selectAll, duplicateTab, moveToNewWindow,
     moveSelectedToNewWindow, reloadTab, groupTab, ungroupTab, addToGroup,
     pinSelectedTabs, bookmarkSelectedTabs, muteSelectedTabs, duplicateSelectedTabs, reloadSelectedTabs,
@@ -625,6 +648,6 @@ function pickGroupColor(domain: string, usedColors: Set<string>): ChromeColor {
     if (!usedColors.has(color)) return color;
   }
 
-  // All 9 colors taken — use the brand hint or hashed index (best effort)
+  // All 9 colors taken - use the brand hint or hashed index (best effort)
   return hint ?? CHROME_COLORS[startIdx];
 }

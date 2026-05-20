@@ -91,7 +91,7 @@ export function AiAgentPanel({ message, actions, completedCount, onDismiss, usag
         </button>
       </div>
 
-      {/* Action summary — compact pills */}
+      {/* Action summary - compact pills */}
       {summaryLines.length > 0 && (
         <div
           className="flex flex-wrap gap-1 mt-1.5"

@@ -1,5 +1,150 @@
+import { useEffect, useState } from 'react';
 import type { TabFlowSettings } from '@/lib/settings';
 import type { TokenSet } from '@/lib/auth';
+import { track } from '@/lib/telemetry';
+
+type KeyStatus = 'idle' | 'validating' | 'valid' | 'invalid';
+
+function GroqKeyCard({ value, onSave }: { value: string; onSave: (key: string) => void }) {
+  const [input, setInput] = useState(value ?? '');
+  const [status, setStatus] = useState<KeyStatus>(value ? 'valid' : 'idle');
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(!value);
+
+  useEffect(() => {
+    setInput(value ?? '');
+    if (value && status === 'idle') setStatus('valid');
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const validate = async (key: string) => {
+    if (!key) { setStatus('idle'); setError(null); return; }
+    setStatus('validating');
+    setError(null);
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: 'validate-groq-key',
+        payload: { key },
+      });
+      if (res?.valid) {
+        setStatus('valid');
+        setError(null);
+        onSave(key);
+        setEditing(false);
+        track('ai.key_added');
+      } else {
+        setStatus('invalid');
+        setError(res?.error ?? 'Invalid key');
+        track('ai.key_validation_failed', { error: String(res?.error ?? '').slice(0, 40) });
+      }
+    } catch {
+      setStatus('invalid');
+      setError('Could not reach Groq');
+    }
+  };
+
+  // Valid + collapsed
+  if (status === 'valid' && !editing) {
+    const masked = input.slice(0, 7) + '••••••' + input.slice(-4);
+    return (
+      <div className="flex items-center justify-between gap-2 mt-1.5">
+        <div className="flex items-center gap-2 min-w-0">
+          <span style={{ color: 'rgba(100,220,160,0.85)', fontSize: 11 }}>✓</span>
+          <span className="text-[11px] text-white/55">AI ready</span>
+          <span
+            className="text-[10px] text-white/30 truncate font-mono"
+            style={{ maxWidth: 110 }}
+            title={masked}
+          >
+            {masked}
+          </span>
+        </div>
+        <button
+          onClick={() => setEditing(true)}
+          className="text-[10px] px-2 py-0.5 rounded-md border border-white/10 text-white/35 hover:bg-white/[0.06] hover:text-white/55 transition-colors shrink-0"
+        >
+          Change
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5 mt-1.5">
+      <a
+        href="https://console.groq.com/keys"
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(e) => e.stopPropagation()}
+        className="text-[11px] font-medium rounded-lg px-2.5 py-1.5 transition-colors text-center"
+        style={{
+          background: 'rgba(100,180,255,0.12)',
+          border: '1px solid rgba(100,180,255,0.25)',
+          color: 'rgba(180,210,255,0.95)',
+        }}
+      >
+        Get a free Groq key →
+      </a>
+      <input
+        type="password"
+        value={input}
+        autoFocus={editing}
+        onChange={(e) => {
+          setInput(e.target.value);
+          if (status === 'invalid') { setStatus('idle'); setError(null); }
+        }}
+        onPaste={(e) => {
+          const pasted = e.clipboardData.getData('text').trim();
+          setInput(pasted);
+          setTimeout(() => validate(pasted), 0);
+          e.preventDefault();
+        }}
+        onBlur={() => {
+          if (input && input !== value) validate(input.trim());
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') validate(input.trim());
+        }}
+        placeholder="Paste your gsk_… key here"
+        className="w-full rounded-lg px-2.5 py-1.5 text-[12px] text-white/65 placeholder-white/22 outline-none font-mono"
+        style={{
+          background: 'rgba(255,255,255,0.05)',
+          border: `1px solid ${
+            status === 'invalid' ? 'rgba(255,100,80,0.45)' :
+            status === 'valid' ? 'rgba(100,220,160,0.45)' :
+            'rgba(255,255,255,0.09)'
+          }`,
+        }}
+      />
+      <div className="flex items-center justify-between gap-2 min-h-[14px]">
+        {status === 'validating' && (
+          <span className="text-[10px] text-white/45 flex items-center gap-1.5">
+            <span
+              className="w-2.5 h-2.5 rounded-full border border-white/25"
+              style={{ borderTopColor: 'rgba(255,255,255,0.65)', animation: 'spin 0.7s linear infinite' }}
+            />
+            Testing your key…
+          </span>
+        )}
+        {status === 'invalid' && (
+          <span className="text-[10px]" style={{ color: 'rgba(255,140,120,0.85)' }}>
+            ✗ {error}
+          </span>
+        )}
+        {status === 'idle' && (
+          <span className="text-[10px] text-white/30">Used only for the AI agent (@). Type @ in search to chat.</span>
+        )}
+        {status === 'valid' && editing && (
+          <>
+            <span className="text-[10px]" style={{ color: 'rgba(100,220,160,0.85)' }}>✓ Key works</span>
+            <button onClick={() => setEditing(false)} className="text-[10px] text-white/35 hover:text-white/55">
+              Hide
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 interface SettingsPanelProps {
   authUser: TokenSet | null;
@@ -107,7 +252,7 @@ export function SettingsPanel({
           backdropFilter: 'blur(28px)',
         }}
       >
-        {/* Header — sticky, never scrolls away */}
+        {/* Header - sticky, never scrolls away */}
         <div
           className="flex items-center justify-between px-4 py-3 shrink-0 rounded-t-2xl"
           style={{ ...DIVIDER, background: 'rgba(16,16,28,0.98)' }}
@@ -264,7 +409,7 @@ export function SettingsPanel({
                 {settings.autoSuspend && (() => {
                   const idx = SUSPEND_MINUTES_OPTIONS.findIndex((o) => o.value === settings.autoSuspendMinutes);
                   const pct = idx / (SUSPEND_MINUTES_OPTIONS.length - 1);
-                  // Single source of truth for thumb center — shared by label, fill, and dot
+                  // Single source of truth for thumb center - shared by label, fill, and dot
                   const thumbLeft = `calc(${pct * 100}% + ${(0.5 - pct) * 10}px)`;
                   const timeLabel = settings.autoSuspendMinutes < 60
                     ? `${settings.autoSuspendMinutes}m`
@@ -280,7 +425,7 @@ export function SettingsPanel({
                         >
                           {timeLabel}
                         </span>
-                        {/* Custom visual slider — all elements share thumbLeft */}
+                        {/* Custom visual slider - all elements share thumbLeft */}
                         <div className="relative" style={{ height: 10 }}>
                           {/* Track background */}
                           <div className="absolute inset-x-0 rounded-full pointer-events-none"
@@ -337,31 +482,10 @@ export function SettingsPanel({
             <SectionHeader>flow</SectionHeader>
             {settings !== null && (
               <div className="flex flex-col gap-1 mt-1.5">
-                <input
-                  type="password"
+                <GroqKeyCard
                   value={settings.groqApiKey ?? ''}
-                  onChange={(e) => onSettingChange({ groqApiKey: e.target.value })}
-                  placeholder="Groq API key…"
-                  className="w-full rounded-lg px-2.5 py-1.5 text-[12px] text-white/65 placeholder-white/22 outline-none"
-                  style={{
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.09)',
-                  }}
+                  onSave={(key) => onSettingChange({ groqApiKey: key })}
                 />
-                <span className="text-[10px]" style={{ color: 'rgba(255,255,255,0.55)' }}>
-                  Free at{' '}
-                  <a
-                    href="https://console.groq.com/keys"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline hover:opacity-80"
-                    style={{ color: 'rgba(255,255,255,0.70)' }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    console.groq.com/keys
-                  </a>
-                  {' '}· Type @ to chat with flow
-                </span>
                 {groqUsage && groqUsage.total > 0 && (() => {
                   const DAILY_CAP = 50_000;
                   const pct = Math.min(groqUsage.total / DAILY_CAP, 1);

@@ -1,5 +1,5 @@
 /**
- * Auth route — proxies Cognito API calls so the client secret never has to
+ * Auth route - proxies Cognito API calls so the client secret never has to
  * leave the backend. Supports both PKCE token exchange and direct
  * USER_PASSWORD_AUTH sign-in/sign-up flows.
  *
@@ -80,7 +80,7 @@ router.post('/token', async (req, res) => {
   res.json({ idToken: id_token, accessToken: access_token, expiresIn: expires_in });
 });
 
-// POST /api/auth/login — direct sign-in with email + password
+// POST /api/auth/login - direct sign-in with email + password
 router.post('/login', async (req, res) => {
   const { email, password } = req.body as { email?: string; password?: string };
   if (!email || !password) return res.status(400).json({ error: 'Missing email or password' });
@@ -101,7 +101,7 @@ router.post('/login', async (req, res) => {
   }
 });
 
-// POST /api/auth/signup — create a new account
+// POST /api/auth/signup - create a new account
 router.post('/signup', async (req, res) => {
   const { email, password } = req.body as { email?: string; password?: string };
   if (!email || !password) return res.status(400).json({ error: 'Missing email or password' });
@@ -119,7 +119,7 @@ router.post('/signup', async (req, res) => {
   }
 });
 
-// POST /api/auth/confirm — verify email with confirmation code
+// POST /api/auth/confirm - verify email with confirmation code
 router.post('/confirm', async (req, res) => {
   const { email, code } = req.body as { email?: string; code?: string };
   if (!email || !code) return res.status(400).json({ error: 'Missing email or code' });
@@ -136,7 +136,7 @@ router.post('/confirm', async (req, res) => {
   }
 });
 
-// POST /api/auth/resend — resend verification code
+// POST /api/auth/resend - resend verification code
 router.post('/resend', async (req, res) => {
   const { email } = req.body as { email?: string };
   if (!email) return res.status(400).json({ error: 'Missing email' });

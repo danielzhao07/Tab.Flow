@@ -12,7 +12,7 @@ export function useKeyboardNav(
 
     const handleKeyDown = (e: KeyboardEvent) => {
       // e.target is retargeted to the shadow host when events originate from inside
-      // the shadow DOM — use composedPath()[0] to get the actual focused element.
+      // the shadow DOM - use composedPath()[0] to get the actual focused element.
       const target = (e.composedPath()[0] as HTMLElement) ?? (e.target as HTMLElement);
       const isInput = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA';
       // Legacy alias used below for non-ctrl shortcuts

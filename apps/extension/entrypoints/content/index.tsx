@@ -9,7 +9,7 @@ export default defineContentScript({
   cssInjectionMode: 'ui',
 
   async main(ctx) {
-    // Register toggle listener IMMEDIATELY — before async shadow root creation.
+    // Register toggle listener IMMEDIATELY - before async shadow root creation.
     // This catches Alt+Q presses that arrive before React mounts.
     chrome.runtime.onMessage.addListener((message) => {
       if (message.type === 'toggle-hud') handleEarlyToggle();

@@ -159,7 +159,7 @@ export function BottomBar({ query, onQueryChange, isAiMode, isAiSearching, onAiC
             style={{ color: isAiMode ? 'rgba(200,190,255,0.85)' : 'rgba(255,255,255,0.7)', width: '100%', height: 20, display: 'flex', alignItems: 'center' }}
             {...(!isAiMode ? { 'data-hud-search': 'true' } : {})}
           />
-          {/* Rotating hint — only shown when idle in normal search mode */}
+          {/* Rotating hint - only shown when idle in normal search mode */}
           {!isAiMode && query.length === 0 && (
             <div
               style={{

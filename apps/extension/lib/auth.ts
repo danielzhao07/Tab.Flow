@@ -70,7 +70,7 @@ export function getRedirectUrl(): string {
   return chrome.identity.getRedirectURL();
 }
 
-// ---- Sign in (popup window approach — works reliably in MV3) ----
+// ---- Sign in (popup window approach - works reliably in MV3) ----
 
 export async function signIn(identityProvider?: string): Promise<TokenSet> {
   const redirectUri = chrome.identity.getRedirectURL();
@@ -130,7 +130,7 @@ export async function signIn(identityProvider?: string): Promise<TokenSet> {
   const errorDesc = url.searchParams.get('error_description');
   if (!code) {
     throw new Error(errorParam
-      ? `Cognito error: ${errorParam} — ${errorDesc ?? resultUrl}`
+      ? `Cognito error: ${errorParam} - ${errorDesc ?? resultUrl}`
       : `No code in redirect. Full URL: ${resultUrl}`);
   }
 

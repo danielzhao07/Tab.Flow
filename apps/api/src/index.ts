@@ -24,7 +24,7 @@ const USE_AUTH = process.env.COGNITO_USER_POOL_ID && process.env.COGNITO_CLIENT_
 
 // ---- Middleware ----
 app.use(cors({
-    origin: true, // allow any origin — content scripts send from the page's origin
+    origin: true, // allow any origin - content scripts send from the page's origin
     credentials: true,
 }));
 app.use(express.json({ limit: '5mb' }));
@@ -37,7 +37,7 @@ if (process.env.NODE_ENV !== 'production') {
     });
 }
 
-// ---- Auth (public — token exchange proxy, no JWT required) ----
+// ---- Auth (public - token exchange proxy, no JWT required) ----
 app.use('/api/auth', authRouter);
 
 // ---- Health Check (public) ----

@@ -182,7 +182,7 @@ export function useHudState(): HudState {
     setContextMenu(null);
     setUndoToast(null);
     // Notify background IMMEDIATELY so the capture grace period starts at the
-    // very beginning of the fade-out — prevents captureVisibleTab from ever
+    // very beginning of the fade-out - prevents captureVisibleTab from ever
     // seeing the overlay, even during the 120ms CSS opacity transition.
     chrome.runtime.sendMessage({ type: 'hud-closed' }).catch(() => {});
     // Wait for the CSS fade-out to finish before removing the DOM
@@ -351,7 +351,7 @@ function domain(url: string): string {
   try { return new URL(url).hostname.replace('www.', ''); } catch { return url; }
 }
 
-// Called once on open to load all async data — fires everything in parallel
+// Called once on open to load all async data - fires everything in parallel
 export async function loadHudData(state: HudState) {
   try {
     const [settings, frecencyMap, bookmarksRes, notesRes, windowsRes] = await Promise.all([

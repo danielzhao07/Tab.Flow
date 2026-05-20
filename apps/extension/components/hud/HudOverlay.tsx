@@ -23,6 +23,8 @@ import { AiAgentPanel, AiThinkingBar } from './AiAgentPanel';
 import type { AgentResult, AgentAction } from '@/lib/agent';
 import type { TabInfo } from '@/lib/types';
 import { DragProvider } from '@/lib/hooks/useDragContext';
+import { track } from '@/lib/telemetry';
+import { ErrorBoundary } from './ErrorBoundary';
 
 export function HudOverlay() {
   const s = useHudState();
@@ -58,7 +60,11 @@ export function HudOverlay() {
     s.setSelectedIndex(0);
   }, [s.query]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Poll tab list every 750ms while HUD is visible — catches external closes/creates
+  useEffect(() => {
+    track('hud.opened');
+  }, []);
+
+  // Poll tab list every 750ms while HUD is visible - catches external closes/creates
   // that may not reach the content-script message listener (e.g. chrome:// tab constraints).
   // Delayed start: skip the first 600ms so the initial fetchTabs() completes without competing polls.
   useEffect(() => {
@@ -145,10 +151,10 @@ export function HudOverlay() {
       if (message.type === 'tab-removed' && s.visible && message.tabId && !aiExecutingRef.current) {
         const tid = message.tabId;
         if (s.pendingExtensionCloseIdsRef.current.has(tid)) {
-          // Extension-initiated close — closeTab() already handling animation + removal
+          // Extension-initiated close - closeTab() already handling animation + removal
           s.pendingExtensionCloseIdsRef.current.delete(tid);
         } else {
-          // Chrome-native close — show UndoToast and animate exit
+          // Chrome-native close - show UndoToast and animate exit
           if (message.title) {
             const t = message.title;
             s.setUndoToast({ message: `Closed "${t.length > 30 ? t.slice(0, 30) + '…' : t}"` });
@@ -288,7 +294,7 @@ export function HudOverlay() {
       case 'discard-tabs': {
         const discardRes = await chrome.runtime.sendMessage({ type: 'discard-tabs', payload: { tabIds: action.tabIds } });
         if (discardRes?.discardedCount === 0) {
-          setAgentResult((prev) => prev ? { ...prev, message: 'No inactive tabs to suspend — all tabs are currently active or pinned.' } : prev);
+          setAgentResult((prev) => prev ? { ...prev, message: 'No inactive tabs to suspend - all tabs are currently active or pinned.' } : prev);
         }
         break;
       }
@@ -299,12 +305,13 @@ export function HudOverlay() {
     // Save to prompt history (newest first, max 50, deduped, persisted across tabs)
     promptHistoryRef.current = [query, ...promptHistoryRef.current.filter((q) => q !== query).slice(0, 49)];
     chrome.storage.local.set({ tabflow_prompt_history: promptHistoryRef.current }).catch(() => {});
+    track('ai.prompt_submitted', { query_length: query.length });
     setAiPending(true);
     setAgentResult(null);
     setCompletedCount(0);
     setAiQuery('');
     try {
-      // Only send current-window tabs to the agent — prevents it from touching other windows
+      // Only send current-window tabs to the agent - prevents it from touching other windows
       const agentTabs = s.currentWindowId
         ? s.tabs.filter((t) => t.windowId === s.currentWindowId)
         : s.tabs;
@@ -313,8 +320,14 @@ export function HudOverlay() {
         payload: { query, tabs: agentTabs, windows: s.otherWindows },
       });
       if (res?.error === 'no-key') {
-        setAgentResult({ message: 'Add your Groq API key in settings to use the AI agent.', actions: [] });
+        track('ai.no_key');
+        setAgentResult({
+          message: 'AI needs a free Groq key - opening settings…',
+          actions: [],
+        });
         setAiPending(false);
+        // Auto-open settings so the BYOK card is one paste away.
+        setShowSettings(true);
         return;
       }
       if (res?.error) {
@@ -345,7 +358,7 @@ export function HudOverlay() {
         setCompletedCount(i + 1);
       }
       aiExecutingRef.current = false;
-      // Single fetch after all actions complete — one reflow
+      // Single fetch after all actions complete - one reflow
       await s.fetchTabs();
 
       // Build a single undo record by diffing before/after state
@@ -504,7 +517,7 @@ export function HudOverlay() {
           transition: 'opacity 120ms ease-out, transform 120ms ease-out',
         }}
       >
-        {/* Top bar: logo + tab count + analytics (left) · gear (right) — in flow so grid doesn't overlap */}
+        {/* Top bar: logo + tab count + analytics (left) · gear (right) - in flow so grid doesn't overlap */}
         <div className="shrink-0 flex items-center justify-between px-4 pt-3 pb-1" style={{ zIndex: 2147483646 }}>
           <div className="flex items-center gap-3">
             <button
@@ -548,6 +561,7 @@ export function HudOverlay() {
 
         {/* Settings panel */}
         {showSettings && (
+          <ErrorBoundary section="SettingsPanel">
           <SettingsPanel
             authUser={authUser}
             authLoading={authLoading}
@@ -577,43 +591,61 @@ export function HudOverlay() {
             onClose={() => setShowSettings(false)}
             groqUsage={groqUsage}
           />
+          </ErrorBoundary>
         )}
 
-        {/* Tab grid — floats directly on backdrop */}
+        {/* Tab grid - floats directly on backdrop */}
         <div className="flex-1 min-h-0 overflow-hidden px-6 pb-2">
           {s.isCommandMode ? (
-            <CommandPalette
-              query={s.commandQuery}
-              commands={commands}
-              onClose={() => s.setQuery('')}
-            />
+            <ErrorBoundary section="CommandPalette">
+              <CommandPalette
+                query={s.commandQuery}
+                commands={commands}
+                onClose={() => s.setQuery('')}
+              />
+            </ErrorBoundary>
           ) : s.loading ? (
-            <div className="flex-1 flex items-center justify-center">
-              <div className="flex flex-col items-center gap-3">
-                <div className="w-6 h-6 border-2 border-white/10 border-t-white/40 rounded-full"
-                     style={{ animation: 'spin 0.8s linear infinite' }} />
-                <span className="text-[12px] text-white/25">Loading tabs...</span>
-              </div>
+            <div
+              className="flex flex-wrap gap-2 p-2 overflow-hidden"
+              style={{ height: '100%' }}
+              aria-hidden="true"
+            >
+              {Array.from({ length: 24 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="rounded-lg"
+                  style={{
+                    flex: '1 1 180px',
+                    minWidth: 140,
+                    height: 90,
+                    background: 'rgba(255,255,255,0.04)',
+                    border: '1px solid rgba(255,255,255,0.05)',
+                    animation: `tabflowSkeleton 1.2s ease-in-out ${i * 30}ms infinite`,
+                  }}
+                />
+              ))}
             </div>
           ) : (
-            <TabGrid
-              tabs={s.displayTabs}
-              selectedIndex={s.selectedIndex}
-              selectedTabs={s.selectedTabs}
-              bookmarkedUrls={s.bookmarkedUrls}
-              duplicateUrls={s.duplicateUrls}
-              notesMap={s.notesMap}
-              actions={a}
-              onColsComputed={onColsComputed}
-              thumbnails={s.thumbnails}
-              ogImages={s.ogImages}
-              closingTabIds={s.closingTabIds}
-              onContextMenuOpen={(x, y, items) => setCtxMenu({ x, y, items })}
-            />
+            <ErrorBoundary section="TabGrid">
+              <TabGrid
+                tabs={s.displayTabs}
+                selectedIndex={s.selectedIndex}
+                selectedTabs={s.selectedTabs}
+                bookmarkedUrls={s.bookmarkedUrls}
+                duplicateUrls={s.duplicateUrls}
+                notesMap={s.notesMap}
+                actions={a}
+                onColsComputed={onColsComputed}
+                thumbnails={s.thumbnails}
+                ogImages={s.ogImages}
+                closingTabIds={s.closingTabIds}
+                onContextMenuOpen={(x, y, items) => setCtxMenu({ x, y, items })}
+              />
+            </ErrorBoundary>
           )}
         </div>
 
-        {/* Bottom section: workspaces + search — pinned to bottom */}
+        {/* Bottom section: workspaces + search - pinned to bottom */}
         <div className="shrink-0">
           <GroupSuggestions
             tabs={s.currentWindowId
@@ -629,24 +661,30 @@ export function HudOverlay() {
               return next;
             })}
           />
-          <WorkspaceSection key={wsRefreshKey} tabs={s.displayTabs} onRestore={s.hide} authUser={authUser} onRequestSignIn={() => setShowSettings(true)} addToast={s.addToast} />
+          <ErrorBoundary section="WorkspaceSection">
+            <WorkspaceSection key={wsRefreshKey} tabs={s.displayTabs} onRestore={s.hide} authUser={authUser} onRequestSignIn={() => setShowSettings(true)} addToast={s.addToast} />
+          </ErrorBoundary>
 
           {agentResult && (
-            <AiAgentPanel
-              message={agentResult.message}
-              actions={agentResult.actions}
-              completedCount={completedCount}
-              onDismiss={() => { setAgentResult(null); setAiMode(false); }}
-              usage={groqUsage ?? undefined}
-            />
+            <ErrorBoundary section="AiAgentPanel">
+              <AiAgentPanel
+                message={agentResult.message}
+                actions={agentResult.actions}
+                completedCount={completedCount}
+                onDismiss={() => { setAgentResult(null); setAiMode(false); }}
+                usage={groqUsage ?? undefined}
+              />
+            </ErrorBoundary>
           )}
           {aiPending && <AiThinkingBar />}
 
-          <WindowStrip
-            windows={s.otherWindows}
-            currentWindowId={s.currentWindowId}
-            actions={a}
-          />
+          <ErrorBoundary section="WindowStrip">
+            <WindowStrip
+              windows={s.otherWindows}
+              currentWindowId={s.currentWindowId}
+              actions={a}
+            />
+          </ErrorBoundary>
 
           <BottomBar
             query={aiMode ? aiQuery : s.query}

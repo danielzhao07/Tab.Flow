@@ -92,7 +92,7 @@ export function GridCard({
 
   const n = selectedTabsCount;
 
-  // Multi-select context menu — primary actions at top so they're always visible even if menu is tall
+  // Multi-select context menu - primary actions at top so they're always visible even if menu is tall
   const multiContextItems: ContextMenuItem[] = [
     {
       label: `Group ${n} tabs`,

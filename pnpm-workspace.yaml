@@ -1,9 +1,11 @@
 packages:
   - apps/*
 
+# Explicit per-package approval for native postinstall scripts (pnpm 11+).
 allowBuilds:
-  esbuild: set this to true or false
-  spawn-sync: set this to true or false
+  esbuild: true
+  spawn-sync: true
 
 onlyBuiltDependencies:
   - esbuild
+  - spawn-sync

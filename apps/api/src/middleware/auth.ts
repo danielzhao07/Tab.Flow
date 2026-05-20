@@ -59,7 +59,7 @@ function flexibleAuth(req: Request, res: Response, next: NextFunction) {
             if (!err) {
                 return extractUserId(req, res, next);
             }
-            // JWT failed — fall back to device-id
+            // JWT failed - fall back to device-id
             const deviceId = req.headers['x-device-id'] as string;
             if (deviceId) {
                 req.headers['x-user-id'] = deviceId;

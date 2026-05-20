@@ -118,7 +118,7 @@ const STYLES = `
     50%       { box-shadow: 0 4px 28px rgba(43,125,233,0.55); }
   }
 
-  /* Card glow border — clockwise */
+  /* Card glow border - clockwise */
   .tf-glow-wrap {
     position: relative; border-radius: 16px; padding: 1.5px; overflow: hidden;
   }
@@ -190,7 +190,7 @@ const STYLES = `
     transition: background-color 5000s ease-in-out 0s;
   }
 
-  /* Primary button — solid color, shimmer + breathe */
+  /* Primary button - solid color, shimmer + breathe */
   .tf-btn {
     width: 100%; height: 50px; border-radius: 8px;
     font-size: 14.5px; font-weight: 600; font-family: inherit; color: white;
@@ -399,7 +399,7 @@ export function App() {
                 padding: '36px 32px 0',
                 borderBottom: '1px solid rgba(255,255,255,0.06)',
               }}>
-                {/* Logo — oversized inside clipping container to crop outer padding */}
+                {/* Logo - oversized inside clipping container to crop outer padding */}
                 {logoUrl && (
                   <div style={{
                     width: 148, height: 148, overflow: 'hidden',
@@ -424,7 +424,7 @@ export function App() {
                   {view === 'confirm' ? 'Check your email for a code' : 'Your intelligent tab manager'}
                 </div>
 
-                {/* Tab switcher — only show on sign in/up views */}
+                {/* Tab switcher - only show on sign in/up views */}
                 {view !== 'confirm' && (
                   <div className="tf-tabs" style={{ width: '100%' }}>
                     <button

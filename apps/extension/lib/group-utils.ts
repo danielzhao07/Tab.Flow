@@ -190,7 +190,7 @@ export function getSmartGroupName(tabs: TabInfo[], descriptions?: Record<number,
     .sort((a, b) => b[1] - a[1])[0];
   if (bestSeg) return capitalize(bestSeg[0]);
 
-  // 4. Domain fallback — qualify with content type when possible
+  // 4. Domain fallback - qualify with content type when possible
   const domainCounts = new Map<string, number>();
   for (const tab of tabs) {
     const d = getDomain(tab.url);
@@ -435,7 +435,7 @@ function detectContentType(url: string): string | null {
   return null;
 }
 
-/** Domains where tabs are search results — don't group by domain unless searches share keywords */
+/** Domains where tabs are search results - don't group by domain unless searches share keywords */
 const SEARCH_ENGINE_DOMAINS = new Set([
   'google.com', 'bing.com', 'duckduckgo.com', 'yahoo.com', 'baidu.com',
   'yandex.com', 'ecosia.org', 'startpage.com', 'brave.com', 'search.brave.com',
@@ -466,7 +466,7 @@ const COURSE_CODE_EXCLUSIONS = new Set([
  * e.g. "Chat - Claude" → "claude", "Fix bug · GitHub" → "github"
  */
 function extractBrandSuffix(title: string): string | null {
-  const match = title.match(/\s*[\|·•\-–—]\s*([A-Z][^|\-]{1,25})$/);
+  const match = title.match(/\s*[\|·•\-–-]\s*([A-Z][^|\-]{1,25})$/);
   return match ? match[1].trim().toLowerCase() : null;
 }
 
@@ -522,7 +522,7 @@ function capitalize(s: string): string {
 
 /** Strip trailing site attribution like "- GitHub", "| Reddit", "· Hacker News" */
 function cleanTitle(title: string): string {
-  return title.replace(/\s*[\|·•\-–—]\s*[A-Z][^|\-]{1,25}$/, '').trim() || title;
+  return title.replace(/\s*[\|·•\-–-]\s*[A-Z][^|\-]{1,25}$/, '').trim() || title;
 }
 
 function titleWords(title: string): string[] {
@@ -791,7 +791,7 @@ export function getGroupAddSuggestions(
   };
 
   // Build keyword frequency map per group (from member tabs + group title)
-  // Only "characteristic" keywords — those appearing in ≥2 members or in the group title — are used for matching.
+  // Only "characteristic" keywords - those appearing in ≥2 members or in the group title - are used for matching.
   // This prevents a single noisy tab from polluting the group's keyword fingerprint.
   const groups = new Map<number, { title: string; color: string; memberCount: number; keywordFreq: Map<string, number>; titleKw: Set<string> }>();
   for (const tab of groupedTabs) {
@@ -913,7 +913,7 @@ export function findRelatedTabs(
     // Signal 3: same semantic category (e.g. AI, Dev, Social)
     if (tabCat && seedCategories.has(tabCat)) { related.push(tab.tabId); continue; }
 
-    // Signal 4: keyword overlap — at least 1 label keyword match or 2+ characteristic keywords
+    // Signal 4: keyword overlap - at least 1 label keyword match or 2+ characteristic keywords
     let kwOverlap = 0;
     let labelMatch = 0;
     for (const w of tabKw) {

@@ -75,6 +75,12 @@
   to { transform: rotate(360deg); }
 }
 
+/* Grid skeleton - shows briefly while tabs load */
+@keyframes tabflowSkeleton {
+  0%, 100% { opacity: 0.35; }
+  50%      { opacity: 0.65; }
+}
+
 
 /* Active tab card: oversized 200% spinner (stays clipped by overflow:hidden parent) */
 .tab-glow-spin {
@@ -140,7 +146,7 @@
   animation: spin 4s linear infinite reverse;
 }
 
-/* Minimal range slider — transparent overlay, visuals are custom divs */
+/* Minimal range slider - transparent overlay, visuals are custom divs */
 input[type='range'].slider-minimal {
   -webkit-appearance: none;
   appearance: none;
@@ -169,7 +175,7 @@ input[type='range'].slider-minimal::-moz-range-thumb {
   border: none;
 }
 
-/* Selected card glow pulse — keyboard navigation highlight */
+/* Selected card glow pulse - keyboard navigation highlight */
 @keyframes selectedGlow {
   0%, 100% {
     box-shadow: 0 0 0 2px rgba(100,170,255,0.7),
@@ -185,7 +191,7 @@ input[type='range'].slider-minimal::-moz-range-thumb {
   }
 }
 
-/* Dragging card — tilt + ghost */
+/* Dragging card - tilt + ghost */
 [data-dragging="true"] {
   opacity: 0.5;
   transform: rotate(2deg) scale(0.95) !important;

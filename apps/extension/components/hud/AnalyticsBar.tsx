@@ -20,7 +20,7 @@ function isInternalUrl(url: string): boolean {
   return /^(chrome|edge|brave|about|chrome-extension|moz-extension):\/\//i.test(url);
 }
 
-/** Titles that are unhelpful — raw URLs, "New Tab", empty */
+/** Titles that are unhelpful - raw URLs, "New Tab", empty */
 function isBadTitle(title: string): boolean {
   if (!title) return true;
   const t = title.trim().toLowerCase();
@@ -35,7 +35,7 @@ function isBadTitle(title: string): boolean {
  * Prefers a good tab title; falls back to a prettified domain name.
  */
 function labelForDomain(domain: string, tabs: TabInfo[]): string {
-  // Find the best tab title — skip tabs whose title is a URL or "New Tab"
+  // Find the best tab title - skip tabs whose title is a URL or "New Tab"
   const matching = tabs.filter((t) => {
     try { return new URL(t.url).hostname.replace('www.', '') === domain; } catch { return false; }
   });
@@ -45,14 +45,14 @@ function labelForDomain(domain: string, tabs: TabInfo[]): string {
       // Clean common suffixes: " - Google Search", " | Reddit", etc.
       let title = tab.title;
       title = title
-        .replace(/\s*[-–—|·]\s*(google\s*search|search|reddit|youtube|github|linkedin|x|twitter)$/i, '')
-        .replace(/\s*[-–—|·]\s*[^-–—|·]{0,20}$/, ''); // strip " - SiteName" suffix
+        .replace(/\s*[-|·]\s*(google\s*search|search|reddit|youtube|github|linkedin|x|twitter)$/i, '')
+        .replace(/\s*[-|·]\s*[^-|·]{0,20}$/, ''); // strip " - SiteName" suffix
       if (title.length > 1) return title;
-      return tab.title.split(/\s*[-–—|·]\s*/)[0] || tab.title;
+      return tab.title.split(/\s*[-|·]\s*/)[0] || tab.title;
     }
   }
 
-  // No good tab title — prettify the domain name
+  // No good tab title - prettify the domain name
   return prettifyDomain(domain);
 }
 

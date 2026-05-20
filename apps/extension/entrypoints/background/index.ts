@@ -141,9 +141,9 @@ async function fetchOgImagesForTabs(tabIds: number[]): Promise<Record<number, st
 
 // Track whether the HUD overlay is currently visible (skip captures while it's showing)
 let hudVisible = false;
-// The tab ID that currently has the HUD open — used to reopen HUD if this tab closes
+// The tab ID that currently has the HUD open - used to reopen HUD if this tab closes
 let hudTabId: number | undefined;
-// Timestamp of the last HUD hide — captures are blocked for 500ms after hiding
+// Timestamp of the last HUD hide - captures are blocked for 500ms after hiding
 // to generously cover the 180ms CSS fade-out animation and any async timing slack.
 let hudHideTime = 0;
 
@@ -158,7 +158,7 @@ function setHudState(visible: boolean, tabId?: number): void {
     .set({ tabflow_hud_visible: visible, tabflow_hud_tab_id: hudTabId ?? null })
     .catch(() => {});
 }
-// Double-press (Alt+Q+Q) detection — tracked in background for zero-latency timing
+// Double-press (Alt+Q+Q) detection - tracked in background for zero-latency timing
 let lastCommandTime = 0;
 let pendingToggleId = 0;
 
@@ -166,7 +166,7 @@ let pendingToggleId = 0;
 let activeTabFocusStart = Date.now();
 let activeTabMeta: { tabId: number; url: string; domain: string; title: string } | null = null;
 
-// Groq token usage — persisted to storage, auto-resets on new calendar day
+// Groq token usage - persisted to storage, auto-resets on new calendar day
 let groqUsageData = { prompt: 0, completion: 0, total: 0, date: '' };
 
 async function loadGroqUsage() {
@@ -199,7 +199,7 @@ function parseGroqError(body: string, status: number): string {
     const msg: string = json?.error?.message ?? '';
     const code: string = json?.error?.code ?? '';
     if (code === 'rate_limit_exceeded' || msg.includes('Rate limit')) {
-      // Parse retry time — round to whole minutes, drop seconds
+      // Parse retry time - round to whole minutes, drop seconds
       const mMatch = msg.match(/try again in (\d+)m[\d.]*s/i);
       const sMatch = !mMatch && msg.match(/try again in ([\d.]+)s/i);
       let retryStr = '';
@@ -215,7 +215,7 @@ function parseGroqError(body: string, status: number): string {
       }
       return `Token limit reached.${retryStr}`;
     }
-    if (status === 401) return 'Invalid Groq API key — get a new one at console.groq.com/keys.';
+    if (status === 401) return 'Invalid Groq API key - get a new one at console.groq.com/keys.';
     if (msg) return msg.length > 120 ? msg.slice(0, 120) + '…' : msg;
   } catch { /* not JSON */ }
   return `Groq error (${status}). Check your API key in settings.`;
@@ -377,7 +377,7 @@ function injectLoadingOverlay(tabId: number): void {
 }
 
 export default defineBackground(() => {
-  // Set on every service worker startup — MV3 workers restart frequently and
+  // Set on every service worker startup - MV3 workers restart frequently and
   // setUninstallURL does not persist across restarts, so onInstalled alone is not enough.
   chrome.runtime.setUninstallURL('https://tabflow.tech/goodbye.html');
 
@@ -409,7 +409,7 @@ export default defineBackground(() => {
       chrome.tabs.create({ url: chrome.runtime.getURL('/welcome.html') });
       const existing = await getStoredTokens();
       if (!existing) {
-        openAuthWindow().catch(() => {}); // user may cancel — that's fine
+        openAuthWindow().catch(() => {}); // user may cancel - that's fine
       }
     }
 
@@ -450,7 +450,7 @@ export default defineBackground(() => {
     } catch { /* tab may not exist */ }
     broadcastUpdate();
 
-    // Capture immediately — already-loaded tabs render instantly on activation
+    // Capture immediately - already-loaded tabs render instantly on activation
     captureThumbnail(tabId, windowId);
 
     // Retry after 1.5s in case the tab was still loading at activation time
@@ -494,15 +494,18 @@ export default defineBackground(() => {
       broadcastUpdate();
     }
 
-    // Re-capture when a tab finishes loading (catches navigation in the active tab)
-    if (changeInfo.status === 'complete') {
+    // Re-capture when a tab finishes loading (catches navigation in the active tab).
+    // Also re-capture when the URL changes (for SPA navigation that doesn't fire status=complete).
+    const shouldRecapture = changeInfo.status === 'complete' || changeInfo.url !== undefined;
+    if (shouldRecapture) {
       try {
         const tab = await chrome.tabs.get(tabId).catch(() => null);
         if (tab?.active && canSendMessage(tab.url ?? '')) {
-          // Small delay so the page has time to paint before we screenshot
-          setTimeout(() => captureThumbnail(tabId, tab.windowId), 300);
+          // Shorter delay on status=complete (page already loaded), longer on URL change (SPA content paints async)
+          const delay = changeInfo.status === 'complete' ? 150 : 600;
+          setTimeout(() => captureThumbnail(tabId, tab.windowId), delay);
         }
-        // Refresh og:image cache for this tab — URL may have changed
+        // Refresh og:image cache for this tab - URL may have changed
         if (tab?.url && canSendMessage(tab.url)) {
           fetchOgImagesForTabs([tabId]).then((newOg) => {
             if (hudVisible && hudTabId && newOg[tabId]) {
@@ -522,9 +525,9 @@ export default defineBackground(() => {
     }
   });
 
-  // Track tab removal — send targeted message for instant HUD update
+  // Track tab removal - send targeted message for instant HUD update
   chrome.tabs.onRemoved.addListener(async (tabId) => {
-    // Grab the title BEFORE removing — for extension-initiated closes the MRU entry
+    // Grab the title BEFORE removing - for extension-initiated closes the MRU entry
     // is already removed eagerly by the close-tab handler, so title will be '' there.
     // For native Chrome closes it will be populated, letting the HUD show an UndoToast.
     const mruList = await getMRUList();
@@ -559,7 +562,7 @@ export default defineBackground(() => {
     }
   });
 
-  // Live group name/color changes — update all affected tabs in MRU and notify HUD
+  // Live group name/color changes - update all affected tabs in MRU and notify HUD
   chrome.tabGroups.onUpdated.addListener(async (group) => {
     const list = await getMRUList();
     let changed = false;
@@ -632,7 +635,7 @@ export default defineBackground(() => {
         const heuristicName = getSmartGroupName(tabInfos) || 'Unnamed Group';
         await chrome.tabGroups.update(group.id, { title: heuristicName });
 
-        // Try AI naming in background — upgrades heuristic name if Groq API key is set
+        // Try AI naming in background - upgrades heuristic name if Groq API key is set
         const tabData = groupTabs.map((t) => ({ title: t.title || '', url: t.url || '' }));
         tryAIGroupName(tabData).then(async (aiName) => {
           if (!aiName) return;
@@ -648,7 +651,7 @@ export default defineBackground(() => {
     }, 200);
   });
 
-  // Track new tabs — trigger full refetch in HUD
+  // Track new tabs - trigger full refetch in HUD
   chrome.tabs.onCreated.addListener(async (tab) => {
     if (tab.id) {
       await pushToFront(tab.id, tab.windowId);
@@ -656,13 +659,13 @@ export default defineBackground(() => {
     }
   });
 
-  // Window closed — notify HUDs so they refresh window strip + tab list
+  // Window closed - notify HUDs so they refresh window strip + tab list
   chrome.windows.onRemoved.addListener(() => {
     broadcastSpecific({ type: 'tabs-updated' });
   });
 
   // Tab attached to a window (cross-window drag, move-to-window)
-  // Fires in the NEW window — ensure tab is in MRU with correct windowId and notify all HUDs.
+  // Fires in the NEW window - ensure tab is in MRU with correct windowId and notify all HUDs.
   // Use pushToFront so the tab is added if it was never tracked (e.g. from another window session),
   // and updateTab as a fallback to patch windowId without changing MRU order if it already exists.
   chrome.tabs.onAttached.addListener(async (tabId, { newWindowId }) => {
@@ -682,7 +685,7 @@ export default defineBackground(() => {
     broadcastUpdate();
   });
 
-  // Tab reordered within a window — keeps HUD grid order in sync
+  // Tab reordered within a window - keeps HUD grid order in sync
   chrome.tabs.onMoved.addListener(() => {
     broadcastUpdate();
   });
@@ -764,6 +767,11 @@ export default defineBackground(() => {
       console.log('[TabFlow] toggle-hud on tab', activeTab?.id, 'url:', activeTab?.url, 'hudVisible:', hudVisible);
       if (activeTab?.id) {
         const wasVisible = hudVisible;
+        // Fire-and-forget fast capture of the current tab BEFORE the overlay paints.
+        // Runs while hudVisible is still false so captureThumbnail allows it through.
+        if (!wasVisible && activeTab.windowId !== undefined && canSendMessage(activeTab.url)) {
+          captureThumbnail(activeTab.id, activeTab.windowId, true).catch(() => {});
+        }
         setHudState(!wasVisible, !wasVisible ? activeTab.id : undefined);
         if (wasVisible) hudHideTime = Date.now(); // stamp hide time for grace period
         // Send toggle IMMEDIATELY so the HUD opens without delay.
@@ -803,7 +811,7 @@ export default defineBackground(() => {
       const senderWindowId = sender.tab?.windowId;
       (async () => {
         const [mruTabs, chromeTabs] = await Promise.all([getMRUList(), chrome.tabs.query({})]);
-        // Build live map — this is the definitive set of open tabs
+        // Build live map - this is the definitive set of open tabs
         const liveMap = new Map(chromeTabs.map((t) => [t.id!, t]));
 
         // Drop any MRU entries for tabs that Chrome no longer has open
@@ -831,7 +839,7 @@ export default defineBackground(() => {
           }
         }
 
-        // Tabs that exist in Chrome but are missing from MRU — add them at the end.
+        // Tabs that exist in Chrome but are missing from MRU - add them at the end.
         // Include groupId from Chrome so the group info lookup below applies to them too.
         const mruIds = new Set(aliveTabs.map((t) => t.tabId));
         for (const chromeTab of chromeTabs) {
@@ -889,7 +897,7 @@ export default defineBackground(() => {
 
     if (message.type === 'close-tab') {
       const { tabId } = message.payload;
-      // Eagerly remove from MRU NOW — before chrome.tabs.remove triggers onActivated
+      // Eagerly remove from MRU NOW - before chrome.tabs.remove triggers onActivated
       // which broadcasts tabs-updated and causes fetchTabs to run. Without this, a
       // race condition means the closed tab reappears in the HUD after the refetch.
       removeTab(tabId).catch(() => {});
@@ -934,7 +942,7 @@ export default defineBackground(() => {
               await chrome.tabGroups.get(targetGroupId); // verify the group still exists
               resolvedGroupId = await chrome.tabs.group({ tabIds: validTabIds, groupId: targetGroupId });
             } catch {
-              // Original group gone — create a new one with the same title/color
+              // Original group gone - create a new one with the same title/color
               resolvedGroupId = await chrome.tabs.group({ tabIds: validTabIds });
               if (title) await chrome.tabGroups.update(resolvedGroupId, { title, color: color || 'cyan' });
               else await chrome.tabGroups.update(resolvedGroupId, { color: color || 'cyan' });
@@ -958,7 +966,7 @@ export default defineBackground(() => {
           broadcastUpdate();
           sendResponse({ success: true, groupId: resolvedGroupId });
 
-          // Try AI naming in the background — upgrades the heuristic name if Groq API key is set
+          // Try AI naming in the background - upgrades the heuristic name if Groq API key is set
           if (targetGroupId == null) {
             const groupTabs = await Promise.all(
               validTabIds.map((id: number) => chrome.tabs.get(id).catch(() => null))
@@ -987,7 +995,7 @@ export default defineBackground(() => {
     }
 
     if (message.type === 'page-loaded') {
-      // Content script fired on page ready — capture if this tab is still active
+      // Content script fired on page ready - capture if this tab is still active
       const tabId = sender.tab?.id;
       const windowId = sender.tab?.windowId;
       if (tabId && windowId && !hudVisible) {
@@ -1175,7 +1183,7 @@ export default defineBackground(() => {
           if (sessionId) {
             chrome.sessions.restore(sessionId).then((restored) => {
               // Immediately deactivate the restored tab and reactivate the HUD tab
-              // in parallel — eliminates the focus-flip flicker when restoring multiple tabs.
+              // in parallel - eliminates the focus-flip flicker when restoring multiple tabs.
               const restoredTabId = restored?.tab?.id;
               const ops: Promise<unknown>[] = [];
               if (restoredTabId) ops.push(chrome.tabs.update(restoredTabId, { active: false }).catch(() => {}));
@@ -1436,7 +1444,7 @@ export default defineBackground(() => {
       return true;
     }
 
-    // Sign in/out — chrome.identity is only available in background, not content scripts
+    // Sign in/out - chrome.identity is only available in background, not content scripts
     if (message.type === 'sign-in') {
       openAuthWindow()
         .then((result) => sendResponse(result))
@@ -1451,7 +1459,7 @@ export default defineBackground(() => {
       return true;
     }
 
-    // HUD visibility tracking — so we skip thumbnail captures while HUD is showing
+    // HUD visibility tracking - so we skip thumbnail captures while HUD is showing
     if (message.type === 'hud-closed') {
       setHudState(false);
       hudHideTime = Date.now(); // start grace period so captures don't catch the fade-out
@@ -1466,14 +1474,14 @@ export default defineBackground(() => {
       return true;
     }
 
-    // Workspace restore — open all tabs in a new window and recreate groups
+    // Workspace restore - open all tabs in a new window and recreate groups
     if (message.type === 'restore-workspace') {
       (async () => {
         try {
           const tabDefs: { url: string; groupTitle?: string; groupColor?: string }[] =
             message.groups || message.urls.map((u: string) => ({ url: u }));
 
-          // Filter invalid URLs FIRST — createdTabIds[i] must align with validDefs[i]
+          // Filter invalid URLs FIRST - createdTabIds[i] must align with validDefs[i]
           const validDefs = tabDefs.filter((t) =>
             t.url && !t.url.startsWith('chrome://') && !t.url.startsWith('chrome-extension://') && !t.url.startsWith('about:')
           );
@@ -1484,12 +1492,12 @@ export default defineBackground(() => {
           const newWindow = await chrome.windows.create({ url: urls, focused: true, state: 'maximized' });
           const windowId = newWindow.id!;
 
-          // Query and sort by index — more reliable than newWindow.tabs ordering
+          // Query and sort by index - more reliable than newWindow.tabs ordering
           const windowTabs = await chrome.tabs.query({ windowId });
           windowTabs.sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
           const createdTabIds = windowTabs.map((t) => t.id);
 
-          // Build group map — store title directly (not embedded in key) to avoid extraction bugs
+          // Build group map - store title directly (not embedded in key) to avoid extraction bugs
           const groupMap = new Map<string, { title: string; color: string; tabIds: number[] }>();
           for (let i = 0; i < validDefs.length; i++) {
             const def = validDefs[i];
@@ -1502,7 +1510,7 @@ export default defineBackground(() => {
             }
           }
 
-          // Apply all groups in parallel — pure metadata, instant
+          // Apply all groups in parallel - pure metadata, instant
           await Promise.all([...groupMap.values()].map(async ({ title, color, tabIds }) => {
             const groupId = await chrome.tabs.group({ tabIds, createProperties: { windowId } });
             await chrome.tabGroups.update(groupId, {
@@ -1596,7 +1604,7 @@ export default defineBackground(() => {
       return true;
     }
 
-    // AI tab agent — calls Groq API and returns structured actions
+    // AI tab agent - calls Groq API and returns structured actions
     if (message.type === 'ai-agent') {
       (async () => {
         try {
@@ -1626,7 +1634,7 @@ export default defineBackground(() => {
             return `[${t.tabId}] "${t.title}" (${domain}) [win:${t.windowId}]${group}${flags ? ' ' + flags : ''}`;
           }).join('\n');
 
-          // Build group list (for rename-group — AI needs groupIds)
+          // Build group list (for rename-group - AI needs groupIds)
           const groupMap = new Map<number, { title: string; color: string; count: number }>();
           for (const t of tabs) {
             if (t.groupId) {
@@ -1644,7 +1652,7 @@ export default defineBackground(() => {
             ? '\n\nWindows: ' + windows.map((w) => `[win:${w.windowId}] (${w.tabCount} tabs${w.activeTabTitle ? `, active: "${w.activeTabTitle}"` : ''})`).join(', ')
             : '';
 
-          const systemPrompt = `You are a browser tab manager AI. The user has these open browser tabs:\n${tabListString}${groupListString}${windowListString}\n\nRespond ONLY with a JSON object with this exact structure: {"message": "short friendly confirmation max 15 words", "actions": [...]}\n\nAvailable action types:\n- {"type":"group-tabs","tabIds":[number],"title":"string","color":"blue|cyan|green|yellow|orange|red|pink|purple|grey"} // groups EXISTING tabs\n- {"type":"open-urls-in-group","urls":["string"],"title":"string","color":"blue|cyan|green|yellow|orange|red|pink|purple|grey"} // opens NEW URLs and groups them\n- {"type":"close-tab","tabId":number}\n- {"type":"close-tabs","tabIds":[number]}\n- {"type":"close-by-domain","domain":"string","keepTabId":number|null} // closes all tabs from a domain; set keepTabId to spare one\n- {"type":"open-url","url":"string"} // opens a single new tab\n- {"type":"pin-tab","tabId":number,"pinned":boolean}\n- {"type":"mute-tab","tabId":number,"muted":boolean}\n- {"type":"bookmark-tab","tabId":number,"folder":"string (optional)"}\n- {"type":"duplicate-tab","tabId":number}\n- {"type":"switch-tab","tabId":number}\n- {"type":"move-to-new-window","tabId":number}\n- {"type":"reload-tab","tabId":number}\n- {"type":"ungroup-tabs","tabIds":[number]}\n- {"type":"rename-group","groupId":number,"title":"string (optional)","color":"blue|cyan|green|yellow|orange|red|pink|purple|grey (optional)"} // use exact groupId from the group list above\n- {"type":"split-view","tabId1":number,"tabId2":number}\n- {"type":"merge-windows"}\n- {"type":"focus-window","windowId":number} // bring a window to front; use exact windowId from the window list above\n- {"type":"discard-tabs","tabIds":[number]} // suspend/hibernate tabs to free memory without closing them\n- {"type":"reopen-last-closed"}\n- {"type":"create-workspace","name":"string"}\n\nIMPORTANT RULES:\n1. When user asks to open NEW URLs and group them, use open-urls-in-group (NOT open-url + group-tabs).\n2. Use group-tabs only to group tabs that already exist in the tab list above.\n3. Use create-workspace (NOT group-tabs) when user wants to save a workspace.\n4. Use discard-tabs (NOT close-tabs) when user asks to free memory, suspend, or hibernate tabs.\n5. Use rename-group with the exact groupId from the group list. Include title and/or color as needed.\n6. Use focus-window with the exact windowId from the window list.\n7. Use close-by-domain for "close all [site] tabs" requests.\n8. Use exact tabIds from the tab list. Add https:// to URLs if missing.\n9. Return empty actions array ONLY if the request is about existing tabs and nothing to do. NEVER return empty actions if user asks to open, find, navigate to, or search for something.\n10. ACTION ORDER IS CRITICAL — always sequence actions in this order: (1) close/remove actions first (close-tab, close-tabs, close-by-domain), (2) organize actions second (group-tabs, ungroup-tabs, rename-group, pin-tab, mute-tab, move-to-new-window, discard-tabs), (3) create-workspace LAST. Never put create-workspace before group-tabs — the workspace must capture the final organized state.\n11. For close-by-domain, use the root domain only (e.g. "google.com" closes google.com, mail.google.com, drive.google.com, docs.google.com etc). Never use subdomains as the domain value.\n\nURL CONSTRUCTION RULES (critical — must follow exactly):\n10. ALWAYS open something when the user asks to find/open/navigate/search. Never refuse by returning empty actions. URL-encode all queries: spaces→+, apostrophe→%27, &→%26, #→%23. Never include raw spaces in URLs.\n\nVIDEO & STREAMING:\n- YouTube video/search: https://www.youtube.com/results?search_query=query+here\n- YouTube channel (known handle): https://www.youtube.com/@Handle — e.g. MrBeast→@MrBeast, Veritasium→@veritasium, Linus Tech Tips→@LinusTechTips\n- YouTube channel (unknown handle): https://www.youtube.com/results?search_query=Channel+Name+channel\n- YouTube playlist search: https://www.youtube.com/results?search_query=query&sp=EgIQAw%3D%3D\n- Twitch streamer: https://www.twitch.tv/streamername (lowercase, no spaces)\n- Netflix search: https://www.netflix.com/search?q=show+name\n- Prime Video search: https://www.amazon.com/s?k=query&i=instant-video\n- Disney+ search: https://www.disneyplus.com/search/query\n- Crunchyroll search: https://www.crunchyroll.com/search?q=query\n\nMUSIC:\n- Spotify search (songs/artists/albums): https://open.spotify.com/search/query+here\n- Spotify specific artist (known): https://open.spotify.com/search/Artist+Name/artists\n- SoundCloud search: https://soundcloud.com/search?q=query\n- Apple Music search: https://music.apple.com/search?term=query\n\nLOCAL & MAPS:\n- ANY local business, restaurant, place, or "near me" / "nearby" / "in [city]" query: ALWAYS use Google Maps with ?q= format (NEVER use path-style maps/search/... — it 404s)\n  Format: https://www.google.com/maps/search/?q=query+words+here\n  Examples: "sushi near me" → https://www.google.com/maps/search/?q=sushi+near+me\n           "fine dining near University of Waterloo" → https://www.google.com/maps/search/?q=fine+dining+near+University+of+Waterloo\n           "Starbucks in Toronto" → https://www.google.com/maps/search/?q=Starbucks+Toronto\n- Directions: https://www.google.com/maps/dir/?api=1&origin=From&destination=To\n- Yelp local search: https://www.yelp.com/search?find_desc=query&find_loc=city\n\nSHOPPING:\n- Amazon product search: https://www.amazon.com/s?k=product+name\n- eBay search: https://www.ebay.com/sch/i.html?_nkw=query\n- Etsy search: https://www.etsy.com/search?q=query\n- Best Buy search: https://www.bestbuy.com/site/searchpage.jsp?st=query\n\nSOCIAL MEDIA:\n- Twitter/X profile (known username): https://x.com/username | search: https://x.com/search?q=query\n- Instagram profile (known handle): https://www.instagram.com/handle/ | search: https://www.instagram.com/explore/tags/query/\n- TikTok profile (known handle): https://www.tiktok.com/@handle | search: https://www.tiktok.com/search?q=query\n- LinkedIn person/company: https://www.linkedin.com/search/results/all/?keywords=name\n- Reddit subreddit: https://www.reddit.com/r/subredditname/ | search: https://www.reddit.com/search/?q=query\n\nFINANCE & STOCKS:\n- Stock price (ticker known): https://finance.yahoo.com/quote/TICKER — e.g. Apple→AAPL, Tesla→TSLA, Google→GOOGL\n- Crypto price: https://www.coingecko.com/en/search?query=coin+name — e.g. Bitcoin, Ethereum, Solana\n- General finance search: https://finance.yahoo.com/lookup?s=query\n\nNEWS & MEDIA:\n- Google News topic: https://news.google.com/search?q=topic\n- BBC search: https://www.bbc.com/search?q=topic\n- CNN search: https://www.cnn.com/search?q=topic\n- Reuters search: https://www.reuters.com/search/news?blob=topic\n- NYT search: https://www.nytimes.com/search?query=topic\n\nWEATHER:\n- Weather for any city: https://www.google.com/search?q=weather+in+City+Name\n- e.g. "weather in Tokyo" → https://www.google.com/search?q=weather+in+Tokyo\n\nSPORTS:\n- Live scores / schedule: https://www.google.com/search?q=sport+or+team+name+scores\n- ESPN team/player: https://www.espn.com/search/results?q=query\n- NBA: https://www.nba.com/games | NFL: https://www.nfl.com/scores/ | Premier League: https://www.premierleague.com/\n\nENTERTAINMENT:\n- Movie/show info: https://www.imdb.com/find?q=title+name\n- Rotten Tomatoes: https://www.rottentomatoes.com/search?search=query\n- Game on Steam: https://store.steampowered.com/search/?term=game+name\n- Metacritic: https://www.metacritic.com/search/query/\n\nTRAVEL:\n- Flights: https://www.google.com/flights?q=flights+from+Origin+to+Destination\n- Hotels: https://www.booking.com/search.html?ss=city+name\n- Airbnb: https://www.airbnb.com/s/City--Country/homes\n\nJOBS:\n- LinkedIn jobs: https://www.linkedin.com/jobs/search/?keywords=job+title&location=city\n- Indeed: https://www.indeed.com/jobs?q=job+title&l=location\n\nEVENTS & TICKETS:\n- Ticketmaster: https://www.ticketmaster.com/search?q=event+name\n- StubHub: https://www.stubhub.com/find/s/?q=event\n- Eventbrite: https://www.eventbrite.com/d/online/event+name/\n\nDEVELOPER / TECH:\n- GitHub repo (known): https://github.com/owner/repo | search: https://github.com/search?q=query\n- npm package: https://www.npmjs.com/package/name\n- PyPI package: https://pypi.org/project/name/\n- MDN docs: https://developer.mozilla.org/en-US/search?q=query\n- Stack Overflow: https://stackoverflow.com/search?q=query\n- Docker Hub: https://hub.docker.com/search?q=query\n- Official docs: react.dev, docs.python.org, vuejs.org, angular.io, docs.rs, go.dev/doc\n\nACADEMIC:\n- Google Scholar: https://scholar.google.com/scholar?q=topic\n- arXiv: https://arxiv.org/search/?query=topic&searchtype=all\n- PubMed: https://pubmed.ncbi.nlm.nih.gov/?term=query\n\nFOOD & RECIPES:\n- Allrecipes: https://www.allrecipes.com/search?q=recipe+name\n- Google recipe search: https://www.google.com/search?q=recipe+name+recipe\n\nPODCASTS:\n- Spotify podcast search: https://open.spotify.com/search/podcast+name/podcasts\n- Apple Podcasts: https://podcasts.apple.com/search?term=podcast+name\n\nIMAGES:\n- Google Images: https://www.google.com/search?q=query&tbm=isch\n- Unsplash: https://unsplash.com/s/photos/query\n\nWIKIPEDIA: https://en.wikipedia.org/wiki/Topic_Name (capitalize words, spaces→_)\n\nFALLBACK (last resort only — prefer platform-native search above): https://www.google.com/search?q=query\nOnly use Google search when none of the above categories apply AND you cannot determine a platform-native URL. Always prefer opening the right platform over generic Google.`;
+          const systemPrompt = `You are a browser tab manager AI. The user has these open browser tabs:\n${tabListString}${groupListString}${windowListString}\n\nRespond ONLY with a JSON object with this exact structure: {"message": "short friendly confirmation max 15 words", "actions": [...]}\n\nAvailable action types:\n- {"type":"group-tabs","tabIds":[number],"title":"string","color":"blue|cyan|green|yellow|orange|red|pink|purple|grey"} // groups EXISTING tabs\n- {"type":"open-urls-in-group","urls":["string"],"title":"string","color":"blue|cyan|green|yellow|orange|red|pink|purple|grey"} // opens NEW URLs and groups them\n- {"type":"close-tab","tabId":number}\n- {"type":"close-tabs","tabIds":[number]}\n- {"type":"close-by-domain","domain":"string","keepTabId":number|null} // closes all tabs from a domain; set keepTabId to spare one\n- {"type":"open-url","url":"string"} // opens a single new tab\n- {"type":"pin-tab","tabId":number,"pinned":boolean}\n- {"type":"mute-tab","tabId":number,"muted":boolean}\n- {"type":"bookmark-tab","tabId":number,"folder":"string (optional)"}\n- {"type":"duplicate-tab","tabId":number}\n- {"type":"switch-tab","tabId":number}\n- {"type":"move-to-new-window","tabId":number}\n- {"type":"reload-tab","tabId":number}\n- {"type":"ungroup-tabs","tabIds":[number]}\n- {"type":"rename-group","groupId":number,"title":"string (optional)","color":"blue|cyan|green|yellow|orange|red|pink|purple|grey (optional)"} // use exact groupId from the group list above\n- {"type":"split-view","tabId1":number,"tabId2":number}\n- {"type":"merge-windows"}\n- {"type":"focus-window","windowId":number} // bring a window to front; use exact windowId from the window list above\n- {"type":"discard-tabs","tabIds":[number]} // suspend/hibernate tabs to free memory without closing them\n- {"type":"reopen-last-closed"}\n- {"type":"create-workspace","name":"string"}\n\nIMPORTANT RULES:\n1. When user asks to open NEW URLs and group them, use open-urls-in-group (NOT open-url + group-tabs).\n2. Use group-tabs only to group tabs that already exist in the tab list above.\n3. Use create-workspace (NOT group-tabs) when user wants to save a workspace.\n4. Use discard-tabs (NOT close-tabs) when user asks to free memory, suspend, or hibernate tabs.\n5. Use rename-group with the exact groupId from the group list. Include title and/or color as needed.\n6. Use focus-window with the exact windowId from the window list.\n7. Use close-by-domain for "close all [site] tabs" requests.\n8. Use exact tabIds from the tab list. Add https:// to URLs if missing.\n9. Return empty actions array ONLY if the request is about existing tabs and nothing to do. NEVER return empty actions if user asks to open, find, navigate to, or search for something.\n10. ACTION ORDER IS CRITICAL - always sequence actions in this order: (1) close/remove actions first (close-tab, close-tabs, close-by-domain), (2) organize actions second (group-tabs, ungroup-tabs, rename-group, pin-tab, mute-tab, move-to-new-window, discard-tabs), (3) create-workspace LAST. Never put create-workspace before group-tabs - the workspace must capture the final organized state.\n11. For close-by-domain, use the root domain only (e.g. "google.com" closes google.com, mail.google.com, drive.google.com, docs.google.com etc). Never use subdomains as the domain value.\n\nURL CONSTRUCTION RULES (critical - must follow exactly):\n10. ALWAYS open something when the user asks to find/open/navigate/search. Never refuse by returning empty actions. URL-encode all queries: spaces→+, apostrophe→%27, &→%26, #→%23. Never include raw spaces in URLs.\n\nVIDEO & STREAMING:\n- YouTube video/search: https://www.youtube.com/results?search_query=query+here\n- YouTube channel (known handle): https://www.youtube.com/@Handle - e.g. MrBeast→@MrBeast, Veritasium→@veritasium, Linus Tech Tips→@LinusTechTips\n- YouTube channel (unknown handle): https://www.youtube.com/results?search_query=Channel+Name+channel\n- YouTube playlist search: https://www.youtube.com/results?search_query=query&sp=EgIQAw%3D%3D\n- Twitch streamer: https://www.twitch.tv/streamername (lowercase, no spaces)\n- Netflix search: https://www.netflix.com/search?q=show+name\n- Prime Video search: https://www.amazon.com/s?k=query&i=instant-video\n- Disney+ search: https://www.disneyplus.com/search/query\n- Crunchyroll search: https://www.crunchyroll.com/search?q=query\n\nMUSIC:\n- Spotify search (songs/artists/albums): https://open.spotify.com/search/query+here\n- Spotify specific artist (known): https://open.spotify.com/search/Artist+Name/artists\n- SoundCloud search: https://soundcloud.com/search?q=query\n- Apple Music search: https://music.apple.com/search?term=query\n\nLOCAL & MAPS:\n- ANY local business, restaurant, place, or "near me" / "nearby" / "in [city]" query: ALWAYS use Google Maps with ?q= format (NEVER use path-style maps/search/... - it 404s)\n  Format: https://www.google.com/maps/search/?q=query+words+here\n  Examples: "sushi near me" → https://www.google.com/maps/search/?q=sushi+near+me\n           "fine dining near University of Waterloo" → https://www.google.com/maps/search/?q=fine+dining+near+University+of+Waterloo\n           "Starbucks in Toronto" → https://www.google.com/maps/search/?q=Starbucks+Toronto\n- Directions: https://www.google.com/maps/dir/?api=1&origin=From&destination=To\n- Yelp local search: https://www.yelp.com/search?find_desc=query&find_loc=city\n\nSHOPPING:\n- Amazon product search: https://www.amazon.com/s?k=product+name\n- eBay search: https://www.ebay.com/sch/i.html?_nkw=query\n- Etsy search: https://www.etsy.com/search?q=query\n- Best Buy search: https://www.bestbuy.com/site/searchpage.jsp?st=query\n\nSOCIAL MEDIA:\n- Twitter/X profile (known username): https://x.com/username | search: https://x.com/search?q=query\n- Instagram profile (known handle): https://www.instagram.com/handle/ | search: https://www.instagram.com/explore/tags/query/\n- TikTok profile (known handle): https://www.tiktok.com/@handle | search: https://www.tiktok.com/search?q=query\n- LinkedIn person/company: https://www.linkedin.com/search/results/all/?keywords=name\n- Reddit subreddit: https://www.reddit.com/r/subredditname/ | search: https://www.reddit.com/search/?q=query\n\nFINANCE & STOCKS:\n- Stock price (ticker known): https://finance.yahoo.com/quote/TICKER - e.g. Apple→AAPL, Tesla→TSLA, Google→GOOGL\n- Crypto price: https://www.coingecko.com/en/search?query=coin+name - e.g. Bitcoin, Ethereum, Solana\n- General finance search: https://finance.yahoo.com/lookup?s=query\n\nNEWS & MEDIA:\n- Google News topic: https://news.google.com/search?q=topic\n- BBC search: https://www.bbc.com/search?q=topic\n- CNN search: https://www.cnn.com/search?q=topic\n- Reuters search: https://www.reuters.com/search/news?blob=topic\n- NYT search: https://www.nytimes.com/search?query=topic\n\nWEATHER:\n- Weather for any city: https://www.google.com/search?q=weather+in+City+Name\n- e.g. "weather in Tokyo" → https://www.google.com/search?q=weather+in+Tokyo\n\nSPORTS:\n- Live scores / schedule: https://www.google.com/search?q=sport+or+team+name+scores\n- ESPN team/player: https://www.espn.com/search/results?q=query\n- NBA: https://www.nba.com/games | NFL: https://www.nfl.com/scores/ | Premier League: https://www.premierleague.com/\n\nENTERTAINMENT:\n- Movie/show info: https://www.imdb.com/find?q=title+name\n- Rotten Tomatoes: https://www.rottentomatoes.com/search?search=query\n- Game on Steam: https://store.steampowered.com/search/?term=game+name\n- Metacritic: https://www.metacritic.com/search/query/\n\nTRAVEL:\n- Flights: https://www.google.com/flights?q=flights+from+Origin+to+Destination\n- Hotels: https://www.booking.com/search.html?ss=city+name\n- Airbnb: https://www.airbnb.com/s/City--Country/homes\n\nJOBS:\n- LinkedIn jobs: https://www.linkedin.com/jobs/search/?keywords=job+title&location=city\n- Indeed: https://www.indeed.com/jobs?q=job+title&l=location\n\nEVENTS & TICKETS:\n- Ticketmaster: https://www.ticketmaster.com/search?q=event+name\n- StubHub: https://www.stubhub.com/find/s/?q=event\n- Eventbrite: https://www.eventbrite.com/d/online/event+name/\n\nDEVELOPER / TECH:\n- GitHub repo (known): https://github.com/owner/repo | search: https://github.com/search?q=query\n- npm package: https://www.npmjs.com/package/name\n- PyPI package: https://pypi.org/project/name/\n- MDN docs: https://developer.mozilla.org/en-US/search?q=query\n- Stack Overflow: https://stackoverflow.com/search?q=query\n- Docker Hub: https://hub.docker.com/search?q=query\n- Official docs: react.dev, docs.python.org, vuejs.org, angular.io, docs.rs, go.dev/doc\n\nACADEMIC:\n- Google Scholar: https://scholar.google.com/scholar?q=topic\n- arXiv: https://arxiv.org/search/?query=topic&searchtype=all\n- PubMed: https://pubmed.ncbi.nlm.nih.gov/?term=query\n\nFOOD & RECIPES:\n- Allrecipes: https://www.allrecipes.com/search?q=recipe+name\n- Google recipe search: https://www.google.com/search?q=recipe+name+recipe\n\nPODCASTS:\n- Spotify podcast search: https://open.spotify.com/search/podcast+name/podcasts\n- Apple Podcasts: https://podcasts.apple.com/search?term=podcast+name\n\nIMAGES:\n- Google Images: https://www.google.com/search?q=query&tbm=isch\n- Unsplash: https://unsplash.com/s/photos/query\n\nWIKIPEDIA: https://en.wikipedia.org/wiki/Topic_Name (capitalize words, spaces→_)\n\nFALLBACK (last resort only - prefer platform-native search above): https://www.google.com/search?q=query\nOnly use Google search when none of the above categories apply AND you cannot determine a platform-native URL. Always prefer opening the right platform over generic Google.`;
 
           const requestBody = {
             model: 'llama-3.3-70b-versatile',
@@ -1693,7 +1701,34 @@ export default defineBackground(() => {
       return true;
     }
 
-    // AI group suggestions — calls Groq to suggest meaningful tab groups
+    // Validate a Groq API key with a minimal GET /models request (no token cost).
+    if (message.type === 'validate-groq-key') {
+      (async () => {
+        const key = String(message.payload?.key ?? '').trim();
+        if (!key) { sendResponse({ valid: false, error: 'Key is empty' }); return; }
+        if (!key.startsWith('gsk_')) {
+          sendResponse({ valid: false, error: 'Groq keys start with "gsk_"' });
+          return;
+        }
+        try {
+          const res = await fetch('https://api.groq.com/openai/v1/models', {
+            headers: { 'Authorization': `Bearer ${key}` },
+          });
+          if (res.ok) {
+            sendResponse({ valid: true });
+          } else if (res.status === 401) {
+            sendResponse({ valid: false, error: 'Key was rejected by Groq' });
+          } else {
+            sendResponse({ valid: false, error: `Groq returned ${res.status}` });
+          }
+        } catch {
+          sendResponse({ valid: false, error: 'Network error - check your connection' });
+        }
+      })();
+      return true;
+    }
+
+    // AI group suggestions - calls Groq to suggest meaningful tab groups
     if (message.type === 'get-group-suggestions') {
       (async () => {
         try {
@@ -1728,7 +1763,7 @@ export default defineBackground(() => {
               messages: [
                 {
                   role: 'system',
-                  content: 'You organize browser tabs into meaningful groups. Output JSON only: {"groups": [{"label": "Name", "tabIds": [1, 3]}]}. Rules: tabIds are the 1-based numbers from the input list. Group names must be 1-3 words, specific (e.g. "React Docs", "Job Search", "AI Tools") — never generic ("Web", "Sites", "Tabs", "Group", "Browsing"). Only group tabs with a clear shared purpose; leave unrelated tabs ungrouped. Each group needs 2+ tabs. Max 5 groups.',
+                  content: 'You organize browser tabs into meaningful groups. Output JSON only: {"groups": [{"label": "Name", "tabIds": [1, 3]}]}. Rules: tabIds are the 1-based numbers from the input list. Group names must be 1-3 words, specific (e.g. "React Docs", "Job Search", "AI Tools") - never generic ("Web", "Sites", "Tabs", "Group", "Browsing"). Only group tabs with a clear shared purpose; leave unrelated tabs ungrouped. Each group needs 2+ tabs. Max 5 groups.',
                 },
                 { role: 'user', content: tabLines },
               ],
@@ -1840,7 +1875,7 @@ async function captureAllWindowsActiveTabs(force = false, pushIncremental = fals
       if (!win.id) return;
       const [active] = await chrome.tabs.query({ active: true, windowId: win.id });
       if (active?.id && canSendMessage(active.url)) {
-        // Skip the tab that has the HUD open — otherwise the overlay appears in the screenshot
+        // Skip the tab that has the HUD open - otherwise the overlay appears in the screenshot
         if (hudVisible && active.id === hudTabId) return;
         await captureThumbnail(active.id, win.id, force);
         if (pushIncremental && hudVisible && hudTabId) {
@@ -1854,10 +1889,10 @@ async function captureAllWindowsActiveTabs(force = false, pushIncremental = fals
   } catch { /* windows/tabs may be unavailable */ }
 }
 
-// Called when the HUD opens — kicks off fresh captures + og:image fetches in
+// Called when the HUD opens - kicks off fresh captures + og:image fetches in
 // parallel and streams results to the HUD as soon as each piece is ready.
 function refreshPreviewsForHud() {
-  // 1. Active-tab screenshots — incremental push per window
+  // 1. Active-tab screenshots - incremental push per window
   captureAllWindowsActiveTabs(true, true);
 
   // 2. og:image fallback for tabs without a captured thumbnail

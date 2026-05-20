@@ -31,7 +31,7 @@ export function UndoToast({ message, onUndo, onDismiss, duration = 5000 }: UndoT
     }, 50);
 
     return () => clearInterval(interval);
-  }, [duration]); // onDismiss intentionally excluded — using ref to avoid timer restarts
+  }, [duration]); // onDismiss intentionally excluded - using ref to avoid timer restarts
 
   return (
     <div

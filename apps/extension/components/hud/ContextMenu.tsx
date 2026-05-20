@@ -15,7 +15,7 @@ interface ContextMenuProps {
   onClose: () => void;
 }
 
-// ─── Icons — 15×15, 1.35px stroke, rounded caps ───────────────────────────
+// ─── Icons - 15×15, 1.35px stroke, rounded caps ───────────────────────────
 const Pin = () => (
   <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round">
     <path d="M9 2L13 6L8.5 10.5L7 14L1 8L5.5 6.5L9 2Z" />
@@ -213,7 +213,7 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
                   animation: `menuItemIn 160ms ease-out ${fi * 24}ms both`,
                 }}
               >
-                {/* Left accent bar — appears on hover */}
+                {/* Left accent bar - appears on hover */}
                 <span
                   aria-hidden
                   style={{

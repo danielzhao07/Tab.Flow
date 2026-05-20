@@ -3,7 +3,7 @@
  * first) and the React HudOverlay component (which mounts asynchronously later).
  *
  * Without this, Alt+Q pressed during the gap between content script injection and
- * React mount is silently dropped — the background thinks the HUD is open but
+ * React mount is silently dropped - the background thinks the HUD is open but
  * React never received the message.
  *
  * Also shows an immediate frosted-glass loading overlay so the user gets instant
@@ -76,7 +76,7 @@ export function handleEarlyHide() {
  */
 export function markReactReady(): boolean {
   reactReady = true;
-  // Hand off: remove the loading overlay — the HUD's own backdrop fades in now.
+  // Hand off: remove the loading overlay - the HUD's own backdrop fades in now.
   hideLoadingOverlay();
   const result = pendingShow;
   pendingShow = false;

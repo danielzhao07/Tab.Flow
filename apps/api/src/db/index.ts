@@ -7,7 +7,7 @@ import * as schema from './schema.js';
 
 const connectionString = process.env.DATABASE_URL!;
 
-// Neon requires SSL — postgres.js detects sslmode=require from the URL,
+// Neon requires SSL - postgres.js detects sslmode=require from the URL,
 // but we also set ssl explicitly for safety.
 const queryClient = postgres(connectionString, {
     ssl: 'require',
