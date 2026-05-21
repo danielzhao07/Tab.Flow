@@ -104,7 +104,7 @@ function GroqKeyCard({ value, onSave }: { value: string; onSave: (key: string) =
         onKeyDown={(e) => {
           if (e.key === 'Enter') validate(input.trim());
         }}
-        placeholder="Paste your gsk_… key here"
+        placeholder="paste your Groq key here"
         className="w-full rounded-lg px-2.5 py-1.5 text-[12px] text-white/65 placeholder-white/22 outline-none font-mono"
         style={{
           background: 'rgba(255,255,255,0.05)',
@@ -204,6 +204,37 @@ function SectionHeader({ children }: { children: string }) {
   return (
     <div className="text-[10px] text-white/35 uppercase tracking-widest mb-1 mt-1">
       {children}
+    </div>
+  );
+}
+
+/** A single line in the "finish setup" checklist - empty circle, or green check when done. */
+function SetupItem({ done, label }: { done: boolean; label: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span
+        className="flex items-center justify-center shrink-0"
+        style={{
+          width: 14, height: 14, borderRadius: '50%',
+          background: done ? 'rgba(100,220,160,0.95)' : 'transparent',
+          border: done ? 'none' : '1.5px solid rgba(255,255,255,0.28)',
+        }}
+      >
+        {done && (
+          <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="#0a0a14" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 13l4 4L19 7" />
+          </svg>
+        )}
+      </span>
+      <span
+        className="text-[11px]"
+        style={{
+          color: done ? 'rgba(255,255,255,0.40)' : 'rgba(255,255,255,0.75)',
+          textDecoration: done ? 'line-through' : 'none',
+        }}
+      >
+        {label}
+      </span>
     </div>
   );
 }
@@ -359,6 +390,20 @@ export function SettingsPanel({
         </div>
 
         <div className="px-4 py-1 overflow-y-auto" style={{ overflowY: 'auto' }}>
+          {/* Setup checklist - stays until BOTH sign-in and Groq key are done */}
+          {settings !== null && (!authUser || !settings.groqApiKey) && (
+            <div
+              className="mt-2 mb-1 rounded-lg px-3 py-2.5"
+              style={{ background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.22)' }}
+            >
+              <div className="text-[11px] font-semibold text-white/85 mb-2">Finish setting up tab.flow</div>
+              <div className="flex flex-col gap-1.5">
+                <SetupItem done={!!authUser} label="Sign in to your account" />
+                <SetupItem done={!!settings.groqApiKey} label="Add your Groq key to unlock AI" />
+              </div>
+            </div>
+          )}
+
           {/* Account section */}
           {authUser ? (
             <div className="py-2.5" style={DIVIDER}>
@@ -455,6 +500,55 @@ export function SettingsPanel({
             </div>
             </div>
           )}
+
+          {/* Flow - AI assistant section */}
+          <div className="py-2.5" style={DIVIDER}>
+            <div className="flex items-center gap-2.5 mb-2 mt-0.5">
+              <div
+                className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                style={{ background: 'rgba(160,140,255,0.14)', border: '1px solid rgba(160,140,255,0.22)' }}
+              >
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
+                  <path d="M8 1l1.5 4.5L14 8l-4.5 1.5L8 15l-1.5-4.5L2 8l4.5-1.5L8 1z" fill="rgba(178,158,255,0.95)" />
+                </svg>
+              </div>
+              <div className="flex flex-col">
+                <span className="text-[13px] font-semibold text-white/85 leading-tight">Flow</span>
+                <span className="text-[10px] text-white/40 leading-tight mt-0.5">Your AI assistant</span>
+              </div>
+            </div>
+            {settings !== null && (
+              <div className="flex flex-col gap-1 mt-1.5">
+                <GroqKeyCard
+                  value={settings.groqApiKey ?? ''}
+                  onSave={(key) => onSettingChange({ groqApiKey: key })}
+                />
+                {groqUsage && groqUsage.total > 0 && (() => {
+                  const DAILY_CAP = 50_000;
+                  const pct = Math.min(groqUsage.total / DAILY_CAP, 1);
+                  const color = pct < 0.5 ? 'rgba(100,220,160,0.8)' : pct < 0.8 ? 'rgba(255,200,80,0.8)' : 'rgba(255,100,80,0.8)';
+                  return (
+                    <div className="mt-1.5 flex flex-col gap-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px]" style={{ color: 'rgba(255,255,255,0.30)' }}>
+                          {groqUsage.date ? `Since ${groqUsage.date}` : 'Today'} · resets daily
+                        </span>
+                        <span className="text-[10px] font-medium" style={{ color: 'rgba(255,255,255,0.45)' }}>
+                          {groqUsage.total.toLocaleString()} / 100k tokens
+                        </span>
+                      </div>
+                      <div className="rounded-full overflow-hidden" style={{ height: 3, background: 'rgba(255,255,255,0.07)' }}>
+                        <div
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{ width: `${pct * 100}%`, background: color }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+          </div>
 
           {/* Stats section */}
           <StatsSection />
@@ -572,41 +666,6 @@ export function SettingsPanel({
             )}
           </div>
 
-          {/* flow section */}
-          <div className="py-2.5">
-            <SectionHeader>flow</SectionHeader>
-            {settings !== null && (
-              <div className="flex flex-col gap-1 mt-1.5">
-                <GroqKeyCard
-                  value={settings.groqApiKey ?? ''}
-                  onSave={(key) => onSettingChange({ groqApiKey: key })}
-                />
-                {groqUsage && groqUsage.total > 0 && (() => {
-                  const DAILY_CAP = 50_000;
-                  const pct = Math.min(groqUsage.total / DAILY_CAP, 1);
-                  const color = pct < 0.5 ? 'rgba(100,220,160,0.8)' : pct < 0.8 ? 'rgba(255,200,80,0.8)' : 'rgba(255,100,80,0.8)';
-                  return (
-                    <div className="mt-1.5 flex flex-col gap-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px]" style={{ color: 'rgba(255,255,255,0.30)' }}>
-                          {groqUsage.date ? `Since ${groqUsage.date}` : 'Today'} · resets daily
-                        </span>
-                        <span className="text-[10px] font-medium" style={{ color: 'rgba(255,255,255,0.45)' }}>
-                          {groqUsage.total.toLocaleString()} / 100k tokens
-                        </span>
-                      </div>
-                      <div className="rounded-full overflow-hidden" style={{ height: 3, background: 'rgba(255,255,255,0.07)' }}>
-                        <div
-                          className="h-full rounded-full transition-all duration-500"
-                          style={{ width: `${pct * 100}%`, background: color }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
-            )}
-          </div>
         </div>
       </div>
     </>

@@ -199,6 +199,22 @@
       transform: translateY(-1px);
     }
 
+    /* Ghost button - secondary actions (sign in, get key) */
+    .btn-ghost {
+      background: transparent;
+      color: var(--blue);
+      border: 1px solid rgba(59,130,246,0.4);
+      box-shadow: none;
+      padding: 8px 16px;
+      font-size: 13px;
+    }
+    .btn-ghost:hover {
+      background: rgba(59,130,246,0.1);
+      box-shadow: none;
+      transform: translateY(-1px);
+    }
+    .btn-ghost:disabled { opacity: 0.5; cursor: default; transform: none; }
+
     .btn-row { margin-top: 4px; }
 
     /* Sweeping shine on the primary "Start flowing" button */
@@ -315,7 +331,15 @@
       </div>
     </details>
 
-    <div class="note reveal" style="animation-delay: 0.25s">
+    <div class="note reveal" id="signin-note" style="animation-delay: 0.23s">
+      <strong>Sign in to save your setup</strong>
+      <p style="font-size: 13px; color: var(--text-secondary); margin: 6px 0 11px;">
+        Create a free account to sync your workspaces, groups, and settings across all your devices.
+      </p>
+      <button class="btn btn-ghost" id="signin-btn">Sign in / Create account</button>
+    </div>
+
+    <div class="note reveal" style="animation-delay: 0.26s">
       <strong>Unlock the AI agent - 60 seconds, free, no card:</strong>
       <ol>
         <li>Sign up at <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a></li>
@@ -337,5 +361,6 @@
       <a class="btn" href="https://www.google.com">Start flowing</a>
     </div>
   </div>
+  <script type="module" src="./main.ts"></script>
 </body>
 </html>

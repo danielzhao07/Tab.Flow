@@ -542,13 +542,15 @@ export function HudOverlay() {
               }
               setShowSettings((p) => !p);
             }}
-            className="w-8 h-8 rounded-xl flex items-center justify-center transition-colors"
+            className="relative w-8 h-8 rounded-xl flex items-center justify-center transition-colors"
             style={{
               background: showSettings ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.06)',
               border: '1px solid rgba(255,255,255,0.10)',
               color: showSettings ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.35)',
             }}
-            title="Settings"
+            title={(!authUser || !s.settings?.groqApiKey)
+              ? 'Finish setup: sign in and add your Groq key'
+              : 'Settings'}
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75}
@@ -556,6 +558,16 @@ export function HudOverlay() {
               />
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
             </svg>
+            {/* Setup reminder: sign in + Groq key not done yet */}
+            {!showSettings && (!authUser || !s.settings?.groqApiKey) && (
+              <span
+                className="absolute tabflow-setup-dot"
+                style={{
+                  top: -3, right: -3, width: 10, height: 10, borderRadius: '50%',
+                  background: '#3b82f6',
+                }}
+              />
+            )}
           </button>
         </div>
 

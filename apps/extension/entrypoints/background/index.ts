@@ -1833,13 +1833,18 @@ export default defineBackground(() => {
           const totalSuspended =
             (stored.tabflow_suspend_stats as { totalSuspended?: number } | undefined)?.totalSuspended ?? 0;
 
+          // Suspend stats only reflect tab.flow's auto-suspend feature. When it's
+          // off, report 0 so the stats don't show suspensions the user didn't enable.
+          const settings = await getSettings();
+          const autoSuspendOn = settings.autoSuspend;
+
           sendResponse({
             openTabs: allTabs.length,
             groups: groupIds.size,
             windows: allWindows.length,
-            discarded,
+            discarded: autoSuspendOn ? discarded : 0,
             duplicates,
-            totalSuspended,
+            totalSuspended: autoSuspendOn ? totalSuspended : 0,
           });
         } catch {
           sendResponse(null);

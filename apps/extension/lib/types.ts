@@ -37,6 +37,7 @@ export type UndoRecord = {
   | { type: 'bookmark'; url: string; title: string; faviconUrl: string; wasBookmarked: boolean }
   | { type: 'mute'; tabIds: number[]; wasMuted: boolean }
   | { type: 'group'; tabIds: number[] }
+  | { type: 'move'; movedTabs: Array<{ tabId: number; originalWindowId: number }> }
   | { type: 'ungroup'; groups: Array<{ groupId: number; tabIds: number[]; groupTitle: string; groupColor: string }> }
   | { type: 'ai-batch';
       closedUrls: string[];

@@ -261,6 +261,10 @@ const STOP_WORDS = new Set([
   'window', 'document', 'online', 'official', 'untitled', 'error',
   'account', 'general', 'community', 'detail', 'details', 'explore',
   'popular', 'trending', 'featured', 'recommended', 'related',
+  // Generic scope / modifier words - weak, coincidental group-name anchors
+  // (e.g. a space museum and a zoo both containing "National")
+  'topics', 'topic', 'national', 'international', 'global', 'regional',
+  'central', 'federal', 'worldwide', 'nationwide', 'official',
 ]);
 
 /**

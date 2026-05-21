@@ -50,7 +50,7 @@ export interface TabActions {
   undo: () => Promise<void>;
 }
 
-const MAX_UNDO_STACK = 20;
+const MAX_UNDO_STACK = 50;
 
 export function useTabActions(s: HudState): TabActions {
   const pushUndo = useCallback((record: UndoRecord) => {
@@ -301,15 +301,19 @@ export function useTabActions(s: HudState): TabActions {
 
   const moveToWindow = useCallback(async (tabId: number, windowId: number) => {
     const toast = (msg: string) => (s as any).addToast?.(msg, 'error');
+    const original = s.tabs.find((t) => t.tabId === tabId);
     try {
       await sendMsg('move-to-window', { tabId, windowId });
+      if (original) {
+        pushUndo({ type: 'move', label: 'Moved tab', timestamp: Date.now(), movedTabs: [{ tabId, originalWindowId: original.windowId }] });
+      }
       s.fetchTabs();
       const res = await sendMsg('get-windows');
       if (res?.windows) s.setOtherWindows(res.windows);
     } catch {
       toast('Failed to move tab');
     }
-  }, [s]);
+  }, [s, pushUndo]);
 
   const reorderTabs = useCallback(async (fromIndex: number, toIndex: number) => {
     const toast = (msg: string) => (s as any).addToast?.(msg, 'error');
@@ -341,9 +345,18 @@ export function useTabActions(s: HudState): TabActions {
   }, [s, pushUndo]);
 
   const closeByDomain = useCallback(async (tabId: number, domain: string) => {
+    // Count tabs that will close (root-domain match, excluding the kept tab) so Ctrl+Z can reopen them.
+    const closeCount = s.tabs.filter((t) => {
+      if (t.tabId === tabId) return false;
+      const d = getDomain(t.url);
+      return d === domain || d.endsWith('.' + domain);
+    }).length;
+    if (closeCount > 0) {
+      pushUndo({ type: 'close', label: `Closed ${closeCount} ${domain} tab${closeCount === 1 ? '' : 's'}`, timestamp: Date.now(), closeCount });
+    }
     await chrome.runtime.sendMessage({ type: 'close-by-domain', payload: { domain, excludeTabId: tabId } });
     s.fetchTabs();
-  }, [s]);
+  }, [s, pushUndo]);
 
   const groupSuggestionTabs = useCallback(async (tabIds: number[], label: string) => {
     // Expand the suggestion to include related ungrouped tabs that belong in the
@@ -355,6 +368,9 @@ export function useTabActions(s: HudState): TabActions {
     const seedTabs = windowTabs.filter((t) => tabIds.includes(t.tabId));
     const extraIds = findRelatedTabs(seedTabs, windowTabs, label);
     const allIds = [...new Set([...tabIds, ...extraIds])];
+    if (allIds.length >= 2) {
+      pushUndo({ type: 'group', label: `Grouped ${allIds.length} tabs → "${label}"`, timestamp: Date.now(), tabIds: allIds });
+    }
 
     const firstTab = s.tabs.find((t) => t.tabId === allIds[0]);
     const topDomain = getDomain(firstTab?.url ?? '');
@@ -367,7 +383,7 @@ export function useTabActions(s: HudState): TabActions {
     ));
     await chrome.runtime.sendMessage({ type: 'group-tabs', payload: { tabIds: allIds, title: label, color } });
     s.fetchTabs();
-  }, [s]);
+  }, [s, pushUndo]);
 
   const restoreSession = useCallback(async (sessionId: string) => {
     const toast = (msg: string) => (s as any).addToast?.(msg, 'error');
@@ -398,17 +414,27 @@ export function useTabActions(s: HudState): TabActions {
   }, []);
 
   const moveToNewWindow = useCallback(async (tabId: number) => {
+    const original = s.tabs.find((t) => t.tabId === tabId);
     await chrome.runtime.sendMessage({ type: 'move-to-window', payload: { tabId, windowId: -1 } });
+    if (original) {
+      pushUndo({ type: 'move', label: 'Moved tab to new window', timestamp: Date.now(), movedTabs: [{ tabId, originalWindowId: original.windowId }] });
+    }
     s.fetchTabs();
-  }, [s]);
+  }, [s, pushUndo]);
 
   const moveSelectedToNewWindow = useCallback(async () => {
     const tabIds = [...s.selectedTabs];
     if (tabIds.length === 0) return;
+    const movedTabs = tabIds
+      .map((id) => { const t = s.tabs.find((x) => x.tabId === id); return t ? { tabId: id, originalWindowId: t.windowId } : null; })
+      .filter((m): m is { tabId: number; originalWindowId: number } => m !== null);
     await chrome.runtime.sendMessage({ type: 'move-tabs-to-new-window', payload: { tabIds } });
+    if (movedTabs.length > 0) {
+      pushUndo({ type: 'move', label: `Moved ${movedTabs.length} tabs to new window`, timestamp: Date.now(), movedTabs });
+    }
     s.setSelectedTabs(new Set());
     s.fetchTabs();
-  }, [s]);
+  }, [s, pushUndo]);
 
   const reloadTab = useCallback((tabId: number) => {
     chrome.runtime.sendMessage({ type: 'reload-tab', payload: { tabId } });
@@ -540,6 +566,12 @@ export function useTabActions(s: HudState): TabActions {
       }
       case 'group':
         await chrome.runtime.sendMessage({ type: 'ungroup-tabs', payload: { tabIds: record.tabIds } });
+        s.fetchTabs();
+        break;
+      case 'move':
+        for (const { tabId, originalWindowId } of record.movedTabs) {
+          await chrome.runtime.sendMessage({ type: 'move-to-window', payload: { tabId, windowId: originalWindowId } }).catch(() => {});
+        }
         s.fetchTabs();
         break;
       case 'ungroup':
