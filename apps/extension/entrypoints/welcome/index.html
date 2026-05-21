@@ -201,7 +201,7 @@
 
     /* Ghost button - secondary actions (sign in, get key) */
     .btn-ghost {
-      background: transparent;
+      background: rgba(59,130,246,0.09);
       color: var(--blue);
       border: 1px solid rgba(59,130,246,0.4);
       box-shadow: none;
@@ -217,9 +217,9 @@
 
     .btn-row { margin-top: 4px; }
 
-    /* Sweeping shine on the primary "Start flowing" button */
-    .btn-row .btn { position: relative; overflow: hidden; }
-    .btn-row .btn::after {
+    /* Sweeping shine - applied to the primary and the two setup buttons */
+    .btn-shine { position: relative; overflow: hidden; }
+    .btn-shine::after {
       content: "";
       position: absolute;
       top: 0;
@@ -229,6 +229,7 @@
       background: linear-gradient(120deg, transparent, rgba(255,255,255,0.4), transparent);
       transform: skewX(-20deg);
       animation: btnShine 3.6s ease-in-out infinite;
+      pointer-events: none;
     }
     @keyframes btnShine {
       0%   { left: -75%; }
@@ -260,7 +261,7 @@
       .reveal { opacity: 1; animation: none; }
       .dropdown[open] .dropdown-body { animation: none; }
       .dropdown, .btn, .chevron { transition: none; }
-      .btn-row .btn::after { animation: none; display: none; }
+      .btn-shine::after { animation: none; display: none; }
     }
   </style>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -336,7 +337,7 @@
       <p style="font-size: 13px; color: var(--text-secondary); margin: 6px 0 11px;">
         Create a free account to sync your workspaces, groups, and settings across all your devices.
       </p>
-      <button class="btn btn-ghost" id="signin-btn">Sign in / Create account</button>
+      <button class="btn btn-ghost btn-shine" id="signin-btn">Sign in / Create account</button>
     </div>
 
     <div class="note reveal" style="animation-delay: 0.26s">
@@ -346,7 +347,7 @@
         <li>Click <em>Create API Key</em> and copy it</li>
         <li>Press <kbd>Alt</kbd>+<kbd>Q</kbd> → settings (gear, top-right) → paste your key</li>
       </ol>
-      <a class="btn" href="https://console.groq.com/keys" target="_blank" rel="noopener">Get a Groq key →</a>
+      <a class="btn btn-shine" href="https://console.groq.com/keys" target="_blank" rel="noopener">Get a Groq key →</a>
     </div>
 
     <p class="footer-line reveal" style="animation-delay: 0.3s">
@@ -358,7 +359,7 @@
     </p>
 
     <div class="btn-row reveal" style="animation-delay: 0.4s">
-      <a class="btn" href="https://www.google.com">Start flowing</a>
+      <a class="btn btn-shine" href="https://www.google.com">Start flowing</a>
     </div>
   </div>
   <script type="module" src="./main.ts"></script>

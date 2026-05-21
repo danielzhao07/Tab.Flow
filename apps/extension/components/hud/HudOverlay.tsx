@@ -542,7 +542,9 @@ export function HudOverlay() {
               }
               setShowSettings((p) => !p);
             }}
-            className="relative w-8 h-8 rounded-xl flex items-center justify-center transition-colors"
+            className={`relative w-8 h-8 rounded-xl flex items-center justify-center transition-colors${
+              (!authUser || !s.settings?.groqApiKey) && !showSettings ? ' tabflow-gear-glow' : ''
+            }`}
             style={{
               background: showSettings ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.06)',
               border: '1px solid rgba(255,255,255,0.10)',
@@ -564,7 +566,7 @@ export function HudOverlay() {
                 className="absolute tabflow-setup-dot"
                 style={{
                   top: -3, right: -3, width: 10, height: 10, borderRadius: '50%',
-                  background: '#3b82f6',
+                  background: '#38bdf8',
                 }}
               />
             )}

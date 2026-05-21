@@ -215,18 +215,21 @@ export function BottomBar({ query, onQueryChange, isAiMode, isAiSearching, onAiC
             position: 'relative',
             zIndex: 1,
             borderRadius: 8,
-            background: isAiMode ? 'rgba(40,30,80,0.97)' : 'rgba(40,35,65,0.88)',
-            color: isAiMode ? 'rgba(180,160,255,0.9)' : 'rgba(160,130,255,0.70)',
+            background: isAiMode
+              ? 'linear-gradient(135deg, rgba(98,78,176,0.98), rgba(62,48,112,0.98))'
+              : 'linear-gradient(135deg, rgba(58,46,94,0.92), rgba(38,33,64,0.92))',
+            color: isAiMode ? 'rgba(195,178,255,0.97)' : 'rgba(168,140,255,0.75)',
+            transition: 'transform 0.15s ease, color 0.15s ease, background 0.2s ease',
           }}
           onMouseEnter={(e) => {
-            if (!isAiMode) {
-              (e.currentTarget as HTMLElement).style.color = 'rgba(200,180,255,0.95)';
-            }
+            const el = e.currentTarget as HTMLElement;
+            el.style.transform = 'scale(1.12)';
+            if (!isAiMode) el.style.color = 'rgba(208,192,255,0.97)';
           }}
           onMouseLeave={(e) => {
-            if (!isAiMode) {
-              (e.currentTarget as HTMLElement).style.color = 'rgba(160,130,255,0.70)';
-            }
+            const el = e.currentTarget as HTMLElement;
+            el.style.transform = 'scale(1)';
+            if (!isAiMode) el.style.color = 'rgba(168,140,255,0.75)';
           }}
         >
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none">

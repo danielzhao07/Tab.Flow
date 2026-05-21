@@ -513,7 +513,23 @@ export function SettingsPanel({
                 </svg>
               </div>
               <div className="flex flex-col">
-                <span className="text-[13px] font-semibold text-white/85 leading-tight">Flow</span>
+                <span
+                  className="leading-tight"
+                  style={{
+                    fontSize: 14,
+                    fontWeight: 700,
+                    fontStyle: 'italic',
+                    letterSpacing: '0.04em',
+                    background: 'linear-gradient(90deg, #3b82f6 0%, #38bdf8 50%, #3b82f6 100%)',
+                    backgroundSize: '200% 100%',
+                    WebkitBackgroundClip: 'text',
+                    backgroundClip: 'text',
+                    WebkitTextFillColor: 'transparent',
+                    animation: 'tabflowFlowShimmer 4s ease-in-out infinite',
+                  }}
+                >
+                  FLOW
+                </span>
                 <span className="text-[10px] text-white/40 leading-tight mt-0.5">Your AI assistant</span>
               </div>
             </div>
