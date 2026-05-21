@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Welcome to tab.flow</title>
+  <link rel="icon" type="image/png" href="/icon-128.png" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
     :root {
       --bg: #08080e;
-      --primary: #3b82f6;
-      --accent: #38bdf8;
+      --blue: #3b82f6;
       --text: #e2e8f0;
       --text-secondary: #94a3b8;
       --muted: #475569;
@@ -22,131 +22,229 @@
       color: var(--text);
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
       font-size: 16px;
-      line-height: 1.6;
+      line-height: 1.55;
       min-height: 100vh;
       display: flex;
       justify-content: center;
       align-items: center;
+      padding: 32px 24px;
     }
 
-    .page {
-      max-width: 520px;
-      padding: 48px 32px;
-      text-align: center;
-    }
+    .page { max-width: 560px; width: 100%; text-align: center; }
 
     .logo {
-      width: 120px;
-      height: 120px;
-      margin: 0 auto 8px;
-      filter: drop-shadow(0 0 24px rgba(59,130,246,0.2));
+      width: 138px;
+      height: 138px;
+      margin: 0 auto 4px;
+      animation: float 5s ease-in-out infinite;
     }
 
     h1 {
-      font-size: 32px;
+      font-size: 27px;
       font-weight: 700;
       letter-spacing: -0.03em;
-      margin-bottom: 8px;
+      margin-bottom: 5px;
     }
 
-    .highlight {
-      color: var(--primary);
-    }
+    .highlight { color: var(--blue); }
 
     .subtitle {
       color: var(--text-secondary);
-      font-size: 15px;
-      margin-bottom: 36px;
-    }
-
-    .steps {
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      text-align: left;
-      margin-bottom: 36px;
-    }
-
-    .step {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      padding: 14px 18px;
-      border-radius: 10px;
-      background: rgba(255,255,255,0.03);
-      border: 1px solid var(--border);
-    }
-
-    .step-num {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
-      background: rgba(59,130,246,0.12);
-      color: var(--primary);
-      font-size: 13px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    .step-text {
       font-size: 14px;
-      color: var(--text-secondary);
-    }
-
-    .step-text strong {
-      color: var(--text);
+      margin-bottom: 26px;
     }
 
     kbd {
       display: inline-block;
-      padding: 2px 7px;
+      padding: 1px 6px;
       border-radius: 5px;
       background: rgba(255,255,255,0.08);
       border: 1px solid rgba(255,255,255,0.12);
       font-family: 'SFMono-Regular', Consolas, monospace;
-      font-size: 12px;
+      font-size: 11px;
       color: var(--text);
+      white-space: nowrap;
     }
 
+    /* ---- Dropdowns ---- */
+    .dropdown {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(255,255,255,0.03);
+      margin-bottom: 12px;
+      overflow: hidden;
+      transition: border-color 0.18s ease;
+    }
+    .dropdown[open] { border-color: rgba(59,130,246,0.35); }
+
+    .dropdown summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      transition: background 0.15s ease;
+    }
+    .dropdown summary::-webkit-details-marker { display: none; }
+    .dropdown summary:hover { background: rgba(59,130,246,0.06); }
+
+    .summary-left { display: flex; align-items: center; gap: 11px; }
+    .summary-icon {
+      width: 30px; height: 30px;
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(59,130,246,0.13);
+      color: var(--blue);
+      flex-shrink: 0;
+    }
+    .summary-icon svg { width: 17px; height: 17px; }
+    .summary-title { font-size: 14px; font-weight: 600; color: var(--text); }
+    .summary-sub { font-size: 12px; color: var(--text-secondary); }
+    .summary-text { text-align: left; }
+
+    .chevron {
+      width: 18px; height: 18px;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+      transition: transform 0.22s ease;
+    }
+    .dropdown[open] .chevron { transform: rotate(180deg); }
+
+    .dropdown-body {
+      padding: 2px 16px 12px;
+      border-top: 1px solid var(--border);
+    }
+    .dropdown[open] .dropdown-body { animation: fadeIn 0.25s ease; }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 9px 0;
+      text-align: left;
+      border-bottom: 1px solid rgba(255,255,255,0.045);
+    }
+    .row:last-child { border-bottom: none; }
+    .row-title { font-size: 13px; font-weight: 600; color: var(--text); }
+    .row-desc { font-size: 12px; color: var(--text-secondary); line-height: 1.4; }
+    .row-trigger { flex-shrink: 0; }
+
+    /* ---- Note: neutral panel, not a blue block ---- */
     .note {
-      font-size: 14px;
+      font-size: 13px;
       color: var(--text);
-      margin-bottom: 28px;
-      padding: 14px 18px;
-      border-radius: 10px;
-      background: rgba(59,130,246,0.1);
-      border: 1px solid rgba(59,130,246,0.25);
+      margin: 22px 0 16px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border);
       text-align: left;
     }
+    .note strong { color: var(--text); font-weight: 600; }
+    .note ol { margin: 8px 0 12px 18px; padding: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
+    .note ol a { color: var(--blue); }
 
-    .note strong {
-      color: var(--primary);
+    .footer-line {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
+    .footer-line strong { color: var(--text); }
+    .footer-line a {
+      color: var(--blue);
+      text-decoration: none;
       font-weight: 600;
     }
+    .footer-line a:hover { text-decoration: underline; }
 
     .btn {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 12px 28px;
+      padding: 11px 26px;
       border-radius: 10px;
-      background: var(--primary);
+      background: var(--blue);
       color: #fff;
       font-family: inherit;
       font-size: 14px;
       font-weight: 600;
       border: none;
       cursor: pointer;
-      transition: background 0.15s ease, box-shadow 0.15s ease;
+      text-decoration: none;
+      transition: box-shadow 0.15s ease, transform 0.15s ease;
       box-shadow: 0 2px 12px rgba(59,130,246,0.25);
     }
-
     .btn:hover {
-      background: #2563eb;
-      box-shadow: 0 4px 20px rgba(59,130,246,0.35);
+      box-shadow: 0 6px 24px rgba(59,130,246,0.45);
+      transform: translateY(-2px);
+    }
+
+    /* "Get a Groq key" is a secondary action - ghost style so "Start flowing" is the only filled button */
+    .note a.btn {
+      background: transparent;
+      color: var(--blue);
+      border: 1px solid rgba(59,130,246,0.4);
+      box-shadow: none;
+      text-decoration: none;
+      padding: 7px 15px;
+      font-size: 12.5px;
+      margin-top: 2px;
+    }
+    .note a.btn:hover {
+      background: rgba(59,130,246,0.1);
+      box-shadow: none;
+      transform: translateY(-1px);
+    }
+
+    .btn-row { margin-top: 4px; }
+
+    /* Sweeping shine on the primary "Start flowing" button */
+    .btn-row .btn { position: relative; overflow: hidden; }
+    .btn-row .btn::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: -75%;
+      width: 55%;
+      height: 100%;
+      background: linear-gradient(120deg, transparent, rgba(255,255,255,0.4), transparent);
+      transform: skewX(-20deg);
+      animation: btnShine 3.6s ease-in-out infinite;
+    }
+    @keyframes btnShine {
+      0%   { left: -75%; }
+      24%  { left: 135%; }
+      100% { left: 135%; }
+    }
+
+    /* ---- Animations ---- */
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to   { opacity: 1; }
+    }
+    @keyframes float {
+      0%, 100% { transform: translateY(0); }
+      50%      { transform: translateY(-7px); }
+    }
+
+    .reveal {
+      opacity: 0;
+      animation: fadeInUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .logo { animation: none; }
+      .reveal { opacity: 1; animation: none; }
+      .dropdown[open] .dropdown-body { animation: none; }
+      .dropdown, .btn, .chevron { transition: none; }
+      .btn-row .btn::after { animation: none; display: none; }
     }
   </style>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -155,40 +253,89 @@
 </head>
 <body>
   <div class="page">
-    <img class="logo" src="/TabFlowV4.png" alt="tab.flow" />
-    <h1>Welcome to <span class="highlight">tab.flow</span></h1>
-    <p class="subtitle">Your tabs just got a whole lot smarter.</p>
+    <img class="logo reveal" style="animation-delay: 0s" src="/TabFlowV4.png" alt="tab.flow" />
+    <h1 class="reveal" style="animation-delay: 0.05s">Welcome to <span class="highlight">tab.flow</span></h1>
+    <p class="subtitle reveal" style="animation-delay: 0.1s">Your tabs just got a whole lot smarter.</p>
 
-    <div class="steps">
-      <div class="step">
-        <div class="step-num">1</div>
-        <div class="step-text">Press <kbd>Alt</kbd> + <kbd>Q</kbd> on any page to open the HUD</div>
+    <!-- Dropdown: features -->
+    <details class="dropdown reveal" style="animation-delay: 0.15s">
+      <summary>
+        <span class="summary-left">
+          <span class="summary-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/>
+              <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>
+            </svg>
+          </span>
+          <span class="summary-text">
+            <span class="summary-title">Everything you can do</span><br>
+            <span class="summary-sub">Tab superpowers, one keystroke away</span>
+          </span>
+        </span>
+        <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+      </summary>
+      <div class="dropdown-body">
+        <div class="row"><div><div class="row-title">Visual tab grid</div><div class="row-desc">Every open tab in one clean grid</div></div><span class="row-trigger"><kbd>Alt</kbd>+<kbd>Q</kbd></span></div>
+        <div class="row"><div><div class="row-title">Instant search</div><div class="row-desc">Start typing to fuzzy-find any tab by title or URL</div></div></div>
+        <div class="row"><div><div class="row-title">AI tab agent</div><div class="row-desc">Organize tabs with plain-English requests</div></div><span class="row-trigger"><kbd>@</kbd></span></div>
+        <div class="row"><div><div class="row-title">Command palette</div><div class="row-desc">Run powerful commands instantly</div></div><span class="row-trigger"><kbd>&gt;</kbd></span></div>
+        <div class="row"><div><div class="row-title">Smart groups</div><div class="row-desc">Drag one tab onto another to group them</div></div></div>
+        <div class="row"><div><div class="row-title">Auto-suspend</div><div class="row-desc">Idle tabs free memory without closing</div></div></div>
+        <div class="row"><div><div class="row-title">Workspaces</div><div class="row-desc">Save tab sessions and restore in one click</div></div></div>
+        <div class="row"><div><div class="row-title">Cloud sync</div><div class="row-desc">Sync across devices when signed in</div></div></div>
       </div>
-      <div class="step">
-        <div class="step-num">2</div>
-        <div class="step-text">Type to <strong>search</strong>, <kbd>&gt;</kbd> for <strong>commands</strong>, or <kbd>?</kbd> for shortcuts</div>
-      </div>
-      <div class="step">
-        <div class="step-num">3</div>
-        <div class="step-text">Type <kbd>@</kbd> for the <strong>AI tab agent</strong> (needs a free Groq key - see below)</div>
-      </div>
-    </div>
+    </details>
 
-    <div class="note">
+    <!-- Dropdown: commands -->
+    <details class="dropdown reveal" style="animation-delay: 0.2s">
+      <summary>
+        <span class="summary-left">
+          <span class="summary-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="4 7 9 12 4 17"/><line x1="12" y1="17" x2="20" y2="17"/>
+            </svg>
+          </span>
+          <span class="summary-text">
+            <span class="summary-title">All commands</span><br>
+            <span class="summary-sub">Type <kbd>&gt;</kbd> in the search bar to open</span>
+          </span>
+        </span>
+        <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+      </summary>
+      <div class="dropdown-body">
+        <div class="row"><div><div class="row-title">Multi-select tabs</div><div class="row-desc">Hold Ctrl and click tabs to select several at once</div></div><span class="row-trigger"><kbd>Ctrl + Click</kbd></span></div>
+        <div class="row"><div><div class="row-title">Close duplicate tabs</div><div class="row-desc">Keep one of each, close the rest</div></div></div>
+        <div class="row"><div><div class="row-title">Close selected tabs</div></div><span class="row-trigger"><kbd>Ctrl+Shift+X</kbd></span></div>
+        <div class="row"><div><div class="row-title">Group selected tabs</div></div><span class="row-trigger"><kbd>Ctrl+G</kbd></span></div>
+        <div class="row"><div><div class="row-title">Ungroup selected tabs</div></div><span class="row-trigger"><kbd>Ctrl+Shift+G</kbd></span></div>
+        <div class="row"><div><div class="row-title">Reopen last closed tab</div></div><span class="row-trigger"><kbd>Ctrl+Shift+T</kbd></span></div>
+        <div class="row"><div><div class="row-title">Toggle window filter</div></div><span class="row-trigger"><kbd>Ctrl+F</kbd></span></div>
+        <div class="row"><div><div class="row-title">Sort by name</div></div><span class="row-trigger"><kbd>Ctrl+S</kbd></span></div>
+        <div class="row"><div><div class="row-title">Select all tabs</div></div><span class="row-trigger"><kbd>Ctrl+A</kbd></span></div>
+      </div>
+    </details>
+
+    <div class="note reveal" style="animation-delay: 0.25s">
       <strong>Unlock the AI agent - 60 seconds, free, no card:</strong>
-      <ol style="margin: 10px 0 14px 18px; padding: 0; font-size: 14px; color: var(--text-secondary); line-height: 1.75;">
-        <li>Sign up at <a href="https://console.groq.com/keys" target="_blank" rel="noopener" style="color: var(--accent); text-decoration: underline;">console.groq.com/keys</a></li>
+      <ol>
+        <li>Sign up at <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a></li>
         <li>Click <em>Create API Key</em> and copy it</li>
-        <li>Press <kbd>Alt</kbd>+<kbd>Q</kbd> → settings (gear, top-right) → paste your key - instant green ✓</li>
+        <li>Press <kbd>Alt</kbd>+<kbd>Q</kbd> → settings (gear, top-right) → paste your key</li>
       </ol>
-      <a class="btn" href="https://console.groq.com/keys" target="_blank" rel="noopener" style="margin-top: 4px; padding: 8px 18px; font-size: 13px;">Get a Groq key →</a>
+      <a class="btn" href="https://console.groq.com/keys" target="_blank" rel="noopener">Get a Groq key →</a>
     </div>
 
-    <div class="note">
-      <strong>Tip:</strong> Refresh any tabs you had open before installing for the best experience.
-    </div>
+    <p class="footer-line reveal" style="animation-delay: 0.3s">
+      Want the full tour? See every feature and demo at
+      <a href="https://tabflow.tech" target="_blank" rel="noopener">tabflow.tech</a>
+    </p>
+    <p class="footer-line reveal" style="animation-delay: 0.35s; font-size: 12px; color: var(--muted)">
+      <strong>Tip:</strong> Refresh any tabs open before installing for the best experience.
+    </p>
 
-    <a class="btn" href="https://www.google.com">Start flowing</a>
+    <div class="btn-row reveal" style="animation-delay: 0.4s">
+      <a class="btn" href="https://www.google.com">Start flowing</a>
+    </div>
   </div>
 </body>
 </html>

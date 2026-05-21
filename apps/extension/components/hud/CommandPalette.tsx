@@ -90,29 +90,42 @@ export function CommandPalette({ query, commands, onClose }: CommandPaletteProps
   }
 
   return (
-    <div ref={listRef} className="h-full overflow-y-auto flex flex-col justify-evenly" style={{ maxHeight: '100%' }}>
-      {filtered.map((cmd, index) => (
-        <div
-          key={cmd.id}
-          className={`flex items-center gap-3 px-5 py-2 cursor-pointer transition-all duration-100 ${
-            index === selectedIndex
-              ? 'bg-white/[0.12] border-l-2 border-l-purple-400'
-              : 'hover:bg-white/[0.06] border-l-2 border-l-transparent'
-          }`}
-          onClick={() => { cmd.action(); onClose(); }}
-          onMouseEnter={() => setSelectedIndex(index)}
-        >
-          <div className="flex-1 min-w-0">
-            <span className="text-[13px] text-white/90">{cmd.label}</span>
-            <p className="text-[11px] text-white/30 truncate">{cmd.description}</p>
+    <div className="h-full flex flex-col">
+      <div ref={listRef} className="flex-1 overflow-y-auto flex flex-col justify-evenly" style={{ minHeight: 0 }}>
+        {filtered.map((cmd, index) => (
+          <div
+            key={cmd.id}
+            className={`flex items-center gap-3 px-5 py-2 cursor-pointer transition-all duration-100 ${
+              index === selectedIndex
+                ? 'bg-white/[0.12] border-l-2 border-l-purple-400'
+                : 'hover:bg-white/[0.06] border-l-2 border-l-transparent'
+            }`}
+            onClick={() => { cmd.action(); onClose(); }}
+            onMouseEnter={() => setSelectedIndex(index)}
+          >
+            <div className="flex-1 min-w-0">
+              <span className="text-[13px] text-white/90">{cmd.label}</span>
+              <p className="text-[11px] text-white/30 truncate">{cmd.description}</p>
+            </div>
+            {cmd.shortcut && (
+              <kbd className="shrink-0 px-1.5 py-0.5 rounded bg-white/[0.08] border border-white/[0.12] text-[10px] font-mono text-white/65">
+                {cmd.shortcut}
+              </kbd>
+            )}
           </div>
-          {cmd.shortcut && (
-            <kbd className="shrink-0 px-1.5 py-0.5 rounded bg-white/[0.08] border border-white/[0.1] text-[10px] font-mono text-white/40">
-              {cmd.shortcut}
-            </kbd>
-          )}
-        </div>
-      ))}
+        ))}
+      </div>
+      {/* Footer hint: multi-select tabs with Ctrl+click */}
+      <div
+        className="shrink-0 flex items-center gap-2 px-5 py-2.5"
+        style={{ borderTop: '1px solid rgba(255,255,255,0.08)' }}
+      >
+        <span className="text-[12px] text-white/55">Tip:</span>
+        <kbd className="relative top-[1.5px] px-1.5 py-px rounded bg-white/[0.08] border border-white/[0.12] text-[10px] leading-none font-mono text-white/70">
+          Ctrl
+        </kbd>
+        <span className="text-[12px] text-white/55">+ click tabs to multi-select</span>
+      </div>
     </div>
   );
 }

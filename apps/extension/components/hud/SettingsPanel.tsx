@@ -450,7 +450,7 @@ export function SettingsPanel({
                     </span>
                   ) : 'Sign in / Sign up'}
                 </button>
-                <p className="text-[10px] text-white/22 text-center">Free · No credit card required</p>
+                <p className="text-[10px] text-white/45 text-center">Free · No credit card required</p>
               </div>
             </div>
             </div>
