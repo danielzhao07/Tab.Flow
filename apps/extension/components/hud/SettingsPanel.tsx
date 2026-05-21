@@ -208,6 +208,87 @@ function SectionHeader({ children }: { children: string }) {
   );
 }
 
+interface StatsData {
+  openTabs: number;
+  groups: number;
+  windows: number;
+  discarded: number;
+  duplicates: number;
+  totalSuspended: number;
+}
+
+/** Rough per-tab memory estimate. Chrome doesn't expose exact per-tab memory to extensions. */
+const EST_MB_PER_TAB = 100;
+
+function formatFreedMemory(tabCount: number): string {
+  const mb = tabCount * EST_MB_PER_TAB;
+  return mb >= 1024 ? `~${(mb / 1024).toFixed(1)} GB` : `~${mb} MB`;
+}
+
+/** Animates a number from 0 up to `target` once on mount (smooth ease-in-out). */
+function useCountUp(target: number, durationMs = 2800): number {
+  const [value, setValue] = useState(0);
+  useEffect(() => {
+    if (target <= 0) { setValue(0); return; }
+    let raf = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / durationMs);
+      // ease-in-out cubic: gentle acceleration and deceleration
+      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      setValue(Math.round(target * eased));
+      if (t < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, durationMs]);
+  return value;
+}
+
+function StatsSection() {
+  const [stats, setStats] = useState<StatsData | null>(null);
+
+  useEffect(() => {
+    chrome.runtime.sendMessage({ type: 'get-stats' })
+      .then((res) => { if (res) setStats(res as StatsData); })
+      .catch(() => {});
+  }, []);
+
+  if (!stats) return null;
+  // Rendered as a child so the count-up animation starts when stats arrive
+  // (i.e. each time the settings panel is opened).
+  return <StatsContent stats={stats} />;
+}
+
+function StatsContent({ stats }: { stats: StatsData }) {
+  const openTabs = useCountUp(stats.openTabs);
+  const groups = useCountUp(stats.groups);
+  const windows = useCountUp(stats.windows);
+  const discarded = useCountUp(stats.discarded);
+  const suspended = useCountUp(stats.totalSuspended);
+
+  // Monochrome counts; green is the single semantic accent, marking memory freed.
+  const GREEN = 'rgba(120,200,160,0.95)';
+  const num = (v: string | number, color?: string) => (
+    <span className="tabular-nums" style={color ? { color } : undefined}>{v}</span>
+  );
+
+  return (
+    <div className="py-2" style={DIVIDER}>
+      <SectionHeader>Stats</SectionHeader>
+      <div className="text-[11px] text-white/55 mt-1">
+        {num(openTabs)} tabs · {num(groups)} groups · {num(windows)} window{stats.windows === 1 ? '' : 's'}
+      </div>
+      <div className="text-[11px] text-white/55 mt-0.5">
+        {num(discarded)} suspended ·{' '}
+        <span title={`Estimate: ~${EST_MB_PER_TAB} MB per suspended tab`}>
+          {num(formatFreedMemory(suspended), GREEN)} freed
+        </span>
+      </div>
+    </div>
+  );
+}
+
 const SUSPEND_MINUTES_OPTIONS = [
   { label: '5m',  value: 5 },
   { label: '15m', value: 15 },
@@ -375,6 +456,9 @@ export function SettingsPanel({
             </div>
           )}
 
+          {/* Stats section */}
+          <StatsSection />
+
           {/* View section */}
           <div className="py-1" style={DIVIDER}>
             <SectionHeader>View</SectionHeader>
@@ -402,7 +486,7 @@ export function SettingsPanel({
               <>
                 <Toggle
                   label="Auto-suspend inactive tabs"
-                  description="Frees memory for tabs you haven't used"
+                  description="Frees memory for inactive tabs without closing them"
                   checked={settings.autoSuspend}
                   onChange={(v) => onSettingChange({ autoSuspend: v })}
                 />
@@ -469,6 +553,17 @@ export function SettingsPanel({
                             </span>
                           );
                         })}
+                      </div>
+                      {/* Disclaimer: suspend is not delete */}
+                      <div
+                        className="mt-3 rounded-md px-2.5 py-1.5 text-[10px] leading-snug"
+                        style={{
+                          background: 'rgba(255,255,255,0.04)',
+                          border: '1px solid rgba(255,255,255,0.07)',
+                          color: 'rgba(255,255,255,0.45)',
+                        }}
+                      >
+                        Suspending never closes or deletes a tab. It just frees the tab's memory; the tab stays open and reloads when you click it.
                       </div>
                     </div>
                   );

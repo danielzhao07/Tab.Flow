@@ -1810,6 +1810,43 @@ export default defineBackground(() => {
       sendResponse({ usage: { ...groqUsageData } });
       return;
     }
+
+    // Aggregate stats for the Settings > Stats panel.
+    if (message.type === 'get-stats') {
+      (async () => {
+        try {
+          const allTabs = await chrome.tabs.query({});
+          const allWindows = await chrome.windows.getAll({ windowTypes: ['normal'] });
+          const groupIds = new Set(
+            allTabs.map((t) => t.groupId).filter((g) => g !== undefined && g !== -1)
+          );
+          const discarded = allTabs.filter((t) => t.discarded).length;
+          // Count duplicate tabs (same URL appearing more than once).
+          const urlCounts = new Map<string, number>();
+          for (const t of allTabs) {
+            if (t.url) urlCounts.set(t.url, (urlCounts.get(t.url) ?? 0) + 1);
+          }
+          let duplicates = 0;
+          for (const count of urlCounts.values()) if (count > 1) duplicates += count - 1;
+
+          const stored = await chrome.storage.local.get('tabflow_suspend_stats');
+          const totalSuspended =
+            (stored.tabflow_suspend_stats as { totalSuspended?: number } | undefined)?.totalSuspended ?? 0;
+
+          sendResponse({
+            openTabs: allTabs.length,
+            groups: groupIds.size,
+            windows: allWindows.length,
+            discarded,
+            duplicates,
+            totalSuspended,
+          });
+        } catch {
+          sendResponse(null);
+        }
+      })();
+      return true;
+    }
   });
 
   // Update badge with tab count
@@ -1818,31 +1855,74 @@ export default defineBackground(() => {
   chrome.tabs.onCreated.addListener(updateBadge);
   chrome.tabs.onRemoved.addListener(updateBadge);
 
-  // Tab suspender - check every 5 minutes
-  chrome.alarms.create('tab-suspender', { periodInMinutes: 5 });
-  chrome.alarms.onAlarm.addListener(async (alarm) => {
-    if (alarm.name !== 'tab-suspender') return;
+  // Discards tabs idle past the user's threshold. Returns a small report so it
+  // can be triggered manually from the service worker console for debugging:
+  //   await runTabSuspender()
+  async function runTabSuspender(): Promise<{ discarded: number; eligible: number; checked: number; thresholdMinutes: number; reason?: string }> {
     const settings = await getSettings();
-    if (!settings.autoSuspend) return;
-
-    // Use live Chrome tab state instead of potentially stale MRU data
+    if (!settings.autoSuspend) {
+      return { discarded: 0, eligible: 0, checked: 0, thresholdMinutes: 0, reason: 'auto-suspend is off in settings' };
+    }
     const mruList = await getMRUList();
     const now = Date.now();
-    const threshold = settings.autoSuspendMinutes * 60 * 1000;
-
+    const thresholdMinutes = settings.autoSuspendMinutes;
+    const threshold = thresholdMinutes * 60 * 1000;
+    let eligible = 0;
+    let discarded = 0;
     for (const tabInfo of mruList) {
-      // Quick MRU time check first to avoid unnecessary chrome.tabs.get calls
       if (now - tabInfo.lastAccessed < threshold) continue;
-
+      eligible++;
       try {
-        // Always use live Chrome state for active/pinned/audible/discarded checks
+        // Use live Chrome state for active/pinned/audible/discarded checks.
         const tab = await chrome.tabs.get(tabInfo.tabId);
         if (tab.active || tab.pinned || tab.audible || tab.discarded) continue;
-        chrome.tabs.discard(tabInfo.tabId).catch(() => {});
+        const result = await chrome.tabs.discard(tabInfo.tabId).catch(() => null);
+        if (result) discarded++;
       } catch {
-        // Tab no longer exists
+        // Tab no longer exists.
       }
     }
+    console.log(`[TabFlow] tab-suspender: threshold ${thresholdMinutes}m, ${mruList.length} tabs checked, ${eligible} past threshold, ${discarded} discarded`);
+
+    // Notify the user when a fresh batch of tabs is suspended. Already-discarded
+    // tabs are skipped above, so this only fires for newly-suspended tabs.
+    if (discarded > 0) {
+      // Track cumulative total for the Stats panel.
+      try {
+        const stored = await chrome.storage.local.get('tabflow_suspend_stats');
+        const prev = (stored.tabflow_suspend_stats as { totalSuspended?: number } | undefined)?.totalSuspended ?? 0;
+        await chrome.storage.local.set({ tabflow_suspend_stats: { totalSuspended: prev + discarded } });
+      } catch { /* ignore */ }
+      try {
+        const notifId = `tabflow-suspend-${Date.now()}`;
+        chrome.notifications.create(notifId, {
+          type: 'basic',
+          iconUrl: chrome.runtime.getURL('icon-128.png'),
+          title: 'tab.flow',
+          message: `Suspended ${discarded} inactive tab${discarded === 1 ? '' : 's'} to free up memory`,
+          priority: 0,
+        });
+        // Auto-dismiss after 5s so it doesn't linger.
+        setTimeout(() => chrome.notifications.clear(notifId), 5000);
+      } catch { /* notifications unavailable */ }
+    }
+    return { discarded, eligible, checked: mruList.length, thresholdMinutes };
+  }
+  // Expose for manual testing from the service worker console.
+  (globalThis as any).runTabSuspender = runTabSuspender;
+
+  // Register the recurring alarm ONCE. Recreating it on every service worker
+  // restart would reset its countdown, so during active browsing (where the
+  // worker wakes constantly) it would never actually fire.
+  chrome.alarms.get('tab-suspender').then((existing) => {
+    if (!existing) {
+      chrome.alarms.create('tab-suspender', { periodInMinutes: 1 });
+    }
+  }).catch(() => {
+    chrome.alarms.create('tab-suspender', { periodInMinutes: 1 });
+  });
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === 'tab-suspender') runTabSuspender();
   });
 });
 
