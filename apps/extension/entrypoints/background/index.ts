@@ -878,6 +878,14 @@ export default defineBackground(() => {
             }
           }
         }
+        // The HUD content script runs inside exactly one tab - the tab the user
+        // pressed Alt+Q on. That host tab is the definitive "current tab", so
+        // derive isActive from it rather than the stored MRU flag, which can go
+        // stale when tabs are switched faster than the MRU read-modify-write.
+        const hostTabId = sender.tab?.id;
+        if (hostTabId != null) {
+          for (const tab of aliveTabs) tab.isActive = tab.tabId === hostTabId;
+        }
         sendResponse({ tabs: aliveTabs, currentWindowId: senderWindowId });
       })();
       return true; // async response
@@ -966,8 +974,10 @@ export default defineBackground(() => {
           broadcastUpdate();
           sendResponse({ success: true, groupId: resolvedGroupId });
 
-          // Try AI naming in the background - upgrades the heuristic name if Groq API key is set
-          if (targetGroupId == null) {
+          // Auto-name with Groq only when the caller did NOT provide a title.
+          // A provided title (e.g. a chosen bottom-bar suggestion, or a user/heuristic
+          // name) is authoritative and must never be overwritten by AI.
+          if (targetGroupId == null && !title) {
             const groupTabs = await Promise.all(
               validTabIds.map((id: number) => chrome.tabs.get(id).catch(() => null))
             );

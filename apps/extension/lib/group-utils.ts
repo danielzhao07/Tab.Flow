@@ -726,6 +726,9 @@ export function getSmartSuggestions(tabs: TabInfo[], existingTitles: Set<string>
   candidates.sort((a, b) => b.score - a.score);
 
   const results: SmartSuggestion[] = [];
+  // Union of every tab already claimed by an accepted suggestion - used to drop
+  // candidates that mostly repeat tabs we've already suggested elsewhere.
+  const coveredTabs = new Set<number>();
 
   for (const candidate of candidates) {
     if (results.length >= 8) break;
@@ -734,20 +737,25 @@ export function getSmartSuggestions(tabs: TabInfo[], existingTitles: Set<string>
     if (tabIdArray.length < 2) continue;
 
     // Skip if label matches or is synonym-similar to an existing Chrome tab group
-    const candFPEarly = labelFingerprint(candidate.label);
+    const candFP = labelFingerprint(candidate.label);
     let matchesExisting = false;
     for (const title of existingTitles) {
       if (candidate.label.toLowerCase() === title) { matchesExisting = true; break; }
       const existFP = labelFingerprint(title);
-      for (const w of candFPEarly) {
+      for (const w of candFP) {
         if (existFP.has(w)) { matchesExisting = true; break; }
       }
       if (matchesExisting) break;
     }
     if (matchesExisting) continue;
 
-    // Skip if label is similar to an already-accepted suggestion
-    const candFP = labelFingerprint(candidate.label);
+    // Skip if an accepted suggestion already uses this exact label. Catches
+    // duplicates whose fingerprint is empty (e.g. "Search"), which the
+    // synonym check below cannot see.
+    const labelLower = candidate.label.toLowerCase();
+    if (results.some((r) => r.label.toLowerCase() === labelLower)) continue;
+
+    // Skip if the label is synonym-similar to an already-accepted suggestion
     const isSimilarLabel = results.some((r) => {
       const rFP = labelFingerprint(r.label);
       for (const w of candFP) { if (rFP.has(w)) return true; }
@@ -755,15 +763,22 @@ export function getSmartSuggestions(tabs: TabInfo[], existingTitles: Set<string>
     });
     if (isSimilarLabel) continue;
 
-    // Skip if >70% of this candidate's tabs are already covered by a single existing suggestion
-    const isRedundant = results.some((r) => {
+    // Skip near-duplicate tab sets: heavy overlap with any single existing suggestion.
+    const heavyOverlap = results.some((r) => {
       const rSet = new Set(r.tabIds);
       const overlap = tabIdArray.filter((id) => rSet.has(id)).length;
-      return overlap > tabIdArray.length * 0.7;
+      return overlap >= tabIdArray.length * 0.6;
     });
-    if (isRedundant) continue;
+    if (heavyOverlap) continue;
+
+    // Skip if most of this candidate's tabs are already covered across all accepted
+    // suggestions combined. Require >=2 genuinely new tabs making up >=50% of the group,
+    // so each pill represents a meaningfully distinct cluster.
+    const newTabs = tabIdArray.filter((id) => !coveredTabs.has(id));
+    if (newTabs.length < 2 || newTabs.length < tabIdArray.length * 0.5) continue;
 
     results.push({ label: candidate.label, tabIds: tabIdArray });
+    for (const id of tabIdArray) coveredTabs.add(id);
   }
 
   return results;

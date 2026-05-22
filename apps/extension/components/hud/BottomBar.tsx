@@ -75,7 +75,7 @@ export function BottomBar({ query, onQueryChange, isAiMode, isAiSearching, onAiC
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     historyIdxRef.current = -1;
     const val = e.target.value;
-    if (!isAiMode && val === '@' && onAiClick) {
+    if (val === '@' && onAiClick) {
       onAiClick();
       onQueryChange('');
       return;
@@ -127,14 +127,19 @@ export function BottomBar({ query, onQueryChange, isAiMode, isAiSearching, onAiC
         className="flex-1 flex items-center gap-2 rounded-xl border px-3 py-1.5 transition-colors"
         style={{
           background: 'rgba(255,255,255,0.05)',
-          borderColor: isAiMode ? 'rgba(160,140,255,0.4)' : 'rgba(255,255,255,0.1)',
-          boxShadow: isAiMode ? '0 0 10px rgba(160,140,255,0.12)' : 'none',
+          borderColor: isAiMode ? 'rgba(160,140,255,0.6)' : 'rgba(255,255,255,0.1)',
+          boxShadow: isAiMode
+            ? '0 0 16px rgba(160,140,255,0.35), 0 0 34px rgba(160,140,255,0.15)'
+            : 'none',
         }}
       >
         {isAiMode ? (
-          <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
-            <path d="M8 1l1.5 4.5L14 8l-4.5 1.5L8 15l-1.5-4.5L2 8l4.5-1.5L8 1z" fill="rgba(160,140,255,0.7)" />
-          </svg>
+          <span
+            className="shrink-0"
+            style={{ fontSize: 13, fontWeight: 700, lineHeight: 1, color: 'rgba(180,160,255,0.9)' }}
+          >
+            @
+          </span>
         ) : isAiSearching ? (
           <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 16 16" fill="none" style={{ animation: 'spin 2s linear infinite' }}>
             <path d="M8 1l1.5 4.5L14 8l-4.5 1.5L8 15l-1.5-4.5L2 8l4.5-1.5L8 1z" fill="rgba(160,140,255,0.6)" />
@@ -201,7 +206,7 @@ export function BottomBar({ query, onQueryChange, isAiMode, isAiSearching, onAiC
         )}
       </div>
 
-      {/* flow sparkle button */}
+      {/* flow AI button */}
       <div className="ai-glow-btn shrink-0" style={{ width: 30, height: 30 }}>
         <div className="ai-glow-spinner" />
         <button
@@ -232,9 +237,16 @@ export function BottomBar({ query, onQueryChange, isAiMode, isAiSearching, onAiC
             if (!isAiMode) el.style.color = 'rgba(168,140,255,0.75)';
           }}
         >
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
-            <path d="M8 1l1.5 4.5L14 8l-4.5 1.5L8 15l-1.5-4.5L2 8l4.5-1.5L8 1z" fill="currentColor" />
-          </svg>
+          <span
+            style={{
+              fontWeight: 800,
+              fontSize: 16,
+              lineHeight: 1,
+              textShadow: isAiMode ? '0 0 8px rgba(170,150,255,0.6)' : 'none',
+            }}
+          >
+            @
+          </span>
         </button>
       </div>
     </div>

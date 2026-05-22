@@ -504,19 +504,11 @@ export function SettingsPanel({
           {/* Flow - AI assistant section */}
           <div className="py-2.5" style={DIVIDER}>
             <div className="flex items-center gap-2.5 mb-2 mt-0.5">
-              <div
-                className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
-                style={{ background: 'rgba(160,140,255,0.14)', border: '1px solid rgba(160,140,255,0.22)' }}
-              >
-                <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
-                  <path d="M8 1l1.5 4.5L14 8l-4.5 1.5L8 15l-1.5-4.5L2 8l4.5-1.5L8 1z" fill="rgba(178,158,255,0.95)" />
-                </svg>
-              </div>
               <div className="flex flex-col">
                 <span
                   className="leading-tight"
                   style={{
-                    fontSize: 14,
+                    fontSize: 20,
                     fontWeight: 700,
                     fontStyle: 'italic',
                     letterSpacing: '0.04em',
@@ -528,9 +520,9 @@ export function SettingsPanel({
                     animation: 'tabflowFlowShimmer 4s ease-in-out infinite',
                   }}
                 >
-                  FLOW
+                  flow
                 </span>
-                <span className="text-[10px] text-white/40 leading-tight mt-0.5">Your AI assistant</span>
+                <span className="text-[12px] text-white/40 leading-tight mt-0.5">Your AI assistant</span>
               </div>
             </div>
             {settings !== null && (
