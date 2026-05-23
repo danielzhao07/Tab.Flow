@@ -990,6 +990,30 @@ export default defineBackground(() => {
           const checks = await Promise.allSettled((tabIds as number[]).map((id: number) => chrome.tabs.get(id)));
           const validTabIds = (tabIds as number[]).filter((_id, i) => checks[i].status === 'fulfilled');
           if (validTabIds.length === 0) { sendResponse({ success: false }); return; }
+
+          // Decide the FINAL title up-front, before creating the group, so the
+          // group's name is correct from the first paint and never visibly
+          // changes a second time. Auto-name (no title) or refine the heuristic
+          // title (aiRefineName) with Groq when a key is set. A 2.5s timeout
+          // keeps grouping responsive if the API is slow - we just keep the
+          // heuristic title in that case.
+          let finalTitle: string | undefined = title;
+          if (targetGroupId == null && (!title || aiRefineName)) {
+            const settings = await getSettings();
+            if (settings.groqApiKey) {
+              const tabData = (await Promise.all(
+                validTabIds.map((id: number) => chrome.tabs.get(id).catch(() => null))
+              ))
+                .filter((t): t is chrome.tabs.Tab => t !== null)
+                .map((t) => ({ title: t.title || '', url: t.url || '' }));
+              if (tabData.length >= 1) {
+                const timeout = new Promise<null>((r) => setTimeout(() => r(null), 2500));
+                const aiName = await Promise.race([tryAIGroupName(tabData, title || undefined), timeout]);
+                if (aiName) finalTitle = aiName;
+              }
+            }
+          }
+
           // If a targetGroupId is provided (undo path), try to add tabs back into the existing group.
           // If that group no longer exists (it was fully dissolved), fall back to creating a new group.
           let resolvedGroupId: number;
@@ -1000,12 +1024,12 @@ export default defineBackground(() => {
             } catch {
               // Original group gone - create a new one with the same title/color
               resolvedGroupId = await chrome.tabs.group({ tabIds: validTabIds });
-              if (title) await chrome.tabGroups.update(resolvedGroupId, { title, color: color || 'cyan' });
+              if (finalTitle) await chrome.tabGroups.update(resolvedGroupId, { title: finalTitle, color: color || 'cyan' });
               else await chrome.tabGroups.update(resolvedGroupId, { color: color || 'cyan' });
             }
           } else {
             resolvedGroupId = await chrome.tabs.group({ tabIds: validTabIds });
-            if (title) await chrome.tabGroups.update(resolvedGroupId, { title, color: color || 'cyan' });
+            if (finalTitle) await chrome.tabGroups.update(resolvedGroupId, { title: finalTitle, color: color || 'cyan' });
             else await chrome.tabGroups.update(resolvedGroupId, { color: color || 'cyan' });
           }
           // Explicitly update MRU for each tab so groupId is visible immediately when fetchTabs runs
@@ -1021,36 +1045,6 @@ export default defineBackground(() => {
           } catch { /* group info update best-effort */ }
           broadcastUpdate();
           sendResponse({ success: true, groupId: resolvedGroupId });
-
-          // Auto-name/refine with Groq:
-          // - When no title was provided (auto-grouping path), name from scratch.
-          // - When aiRefineName is true (manual user grouping), polish the heuristic
-          //   title. Suggestion-pill picks omit the flag, so their chosen name is kept.
-          if (targetGroupId == null && (!title || aiRefineName)) {
-            const groupTabs = await Promise.all(
-              validTabIds.map((id: number) => chrome.tabs.get(id).catch(() => null))
-            );
-            const tabData = groupTabs
-              .filter((t): t is chrome.tabs.Tab => t !== null)
-              .map((t) => ({ title: t.title || '', url: t.url || '' }));
-            if (tabData.length >= 1) {
-              const baselineTitle = title || '';
-              tryAIGroupName(tabData, baselineTitle || undefined).then(async (aiName) => {
-                if (!aiName || aiName === baselineTitle) return;
-                try {
-                  // Safety: if the user manually renamed the group while the AI
-                  // was thinking, don't overwrite their choice.
-                  const current = await chrome.tabGroups.get(resolvedGroupId);
-                  if (current.title !== baselineTitle) return;
-                  await chrome.tabGroups.update(resolvedGroupId, { title: aiName });
-                  for (const tabId of validTabIds) {
-                    await updateTab(tabId, { groupTitle: aiName });
-                  }
-                  broadcastUpdate();
-                } catch { /* group may have been removed */ }
-              });
-            }
-          }
         } catch (err) {
           sendResponse({ error: (err as Error)?.message || 'Unknown error' });
         }
