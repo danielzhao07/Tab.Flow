@@ -58,12 +58,43 @@ function GroqKeyCard({ value, onSave }: { value: string; onSave: (key: string) =
             {masked}
           </span>
         </div>
-        <button
-          onClick={() => setEditing(true)}
-          className="text-[10px] px-2 py-0.5 rounded-md border border-white/10 text-white/35 hover:bg-white/[0.06] hover:text-white/55 transition-colors shrink-0"
-        >
-          Change
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={() => setEditing(true)}
+            className="text-[10px] px-2 py-0.5 rounded-md border border-white/10 text-white/35 hover:bg-white/[0.06] hover:text-white/55 transition-colors"
+          >
+            Change
+          </button>
+          <button
+            onClick={() => {
+              // Clear the key entirely - effectively disables AI everywhere
+              // (the bottom-bar pills fall back to heuristic, the agent shows
+              // "no key", etc.).
+              setInput('');
+              setStatus('idle');
+              setError(null);
+              setEditing(true);
+              onSave('');
+              track('ai.key_removed');
+            }}
+            className="text-[10px] px-2 py-0.5 rounded-md border transition-colors"
+            style={{
+              borderColor: 'rgba(255,140,120,0.25)',
+              color: 'rgba(255,170,150,0.7)',
+            }}
+            onMouseEnter={(e) => {
+              (e.currentTarget as HTMLElement).style.background = 'rgba(255,140,120,0.10)';
+              (e.currentTarget as HTMLElement).style.color = 'rgba(255,190,170,0.95)';
+            }}
+            onMouseLeave={(e) => {
+              (e.currentTarget as HTMLElement).style.background = 'transparent';
+              (e.currentTarget as HTMLElement).style.color = 'rgba(255,170,150,0.7)';
+            }}
+            title="Remove your key and disable AI"
+          >
+            Remove
+          </button>
+        </div>
       </div>
     );
   }

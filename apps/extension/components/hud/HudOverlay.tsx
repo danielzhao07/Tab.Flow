@@ -668,6 +668,7 @@ export function HudOverlay() {
             actions={a}
             selectedTabs={s.selectedTabs}
             groupFilter={s.groupFilter}
+            aiEnabled={!!s.settings?.groqApiKey}
             onGroupFilterToggle={(gid) => s.setGroupFilter((prev) => {
               const next = new Set(prev);
               if (next.has(gid)) next.delete(gid);

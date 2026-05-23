@@ -113,6 +113,18 @@ export function getGroupTitle(domain: string): string {
   return first ? first.charAt(0).toUpperCase() + first.slice(1) : domain;
 }
 
+/** True if the domain (or its base domain) is a known brand in DOMAIN_NAME_HINTS. */
+export function isKnownBrandDomain(domain: string): boolean {
+  if (!domain) return false;
+  if (DOMAIN_NAME_HINTS[domain]) return true;
+  const parts = domain.split('.');
+  if (parts.length > 2) {
+    const base = parts.slice(-2).join('.');
+    if (DOMAIN_NAME_HINTS[base]) return true;
+  }
+  return false;
+}
+
 // ── Smart group naming ──────────────────────────────────────────────────────
 
 /**
@@ -412,6 +424,88 @@ function getDomainSemanticCategory(domain: string): { category: string; label: s
   return null;
 }
 
+// ── Cross-app activity categories (domain + path aware) ──────────────────────
+// Groups tabs by what the user is *doing*, not which site. This needs URL paths
+// because some apps host multiple activities on one domain (e.g. Outlook serves
+// both /calendar and /mail). Only surfaces when it spans 2+ domains, so a single
+// site stays labeled by its domain.
+function getActivityCategory(url: string): { category: string; label: string } | null {
+  let host = '';
+  let path = '';
+  try {
+    const u = new URL(url);
+    host = u.hostname.replace(/^www\./, '');
+    path = u.pathname.toLowerCase();
+  } catch {
+    return null;
+  }
+
+  const parts = host.split('.');
+  const base = parts.length > 2 ? parts.slice(-2).join('.') : host;
+  const isOutlook = host === 'outlook.com' || host.startsWith('outlook.');
+
+  // Calendar - check path first, since Outlook/Google share a host across calendar & mail.
+  if (
+    host === 'calendar.google.com' ||
+    host === 'calendar.proton.me' ||
+    base === 'cal.com' ||
+    host.includes('calendly') ||
+    /^\/calendar(\/|$)/.test(path)
+  ) {
+    return { category: 'calendar', label: 'Calendar' };
+  }
+
+  // Email / webmail.
+  if (
+    host === 'mail.google.com' ||
+    host === 'gmail.com' ||
+    host === 'mail.proton.me' ||
+    host === 'mail.yahoo.com' ||
+    (isOutlook && (/^\/mail(\/|$)/.test(path) || path === '/' || path === ''))
+  ) {
+    return { category: 'email', label: 'Email' };
+  }
+
+  // Meetings / video calls.
+  if (
+    host === 'meet.google.com' ||
+    base === 'zoom.us' ||
+    base === 'webex.com' ||
+    host === 'whereby.com' ||
+    host === 'meet.jit.si'
+  ) {
+    return { category: 'meetings', label: 'Meetings' };
+  }
+
+  // Tasks / project management.
+  if (
+    base === 'trello.com' ||
+    base === 'asana.com' ||
+    base === 'monday.com' ||
+    base === 'todoist.com' ||
+    base === 'clickup.com' ||
+    base === 'linear.app' ||
+    base === 'atlassian.net' ||
+    base === 'basecamp.com'
+  ) {
+    return { category: 'tasks', label: 'Tasks' };
+  }
+
+  // Maps / navigation.
+  if (
+    host === 'maps.google.com' ||
+    (host === 'google.com' && /^\/maps(\/|$)/.test(path)) ||
+    host === 'maps.apple.com' ||
+    base === 'waze.com' ||
+    base === 'openstreetmap.org' ||
+    base === 'mapquest.com'
+  ) {
+    return { category: 'maps', label: 'Maps' };
+  }
+
+  return null;
+}
+
 // ── URL content-type detection ──────────────────────────────────────────────
 // Detects what kind of content a tab is showing based on URL path patterns.
 const URL_CONTENT_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
@@ -578,6 +672,25 @@ export function getSmartSuggestions(tabs: TabInfo[], existingTitles: Set<string>
 
   const candidates: CandidateGroup[] = [];
 
+  // Per-tab domain lookup. Used to demote title-derived candidates (bigram/word/
+  // path/brand-suffix) when every tab in them is the same site. A single-site
+  // cluster is best labeled by its domain; the shared title text is usually
+  // per-page or per-account noise (e.g. a person's name on Outlook). Title
+  // candidates only deserve full weight when they span multiple sites (a real
+  // cross-site topic).
+  const tabDomain = new Map<number, string>();
+  for (const tab of tabs) tabDomain.set(tab.tabId, getDomain(tab.url));
+  const allSameDomain = (ids: Iterable<number>): boolean => {
+    let d: string | null = null;
+    for (const id of ids) {
+      const dom = tabDomain.get(id) ?? '';
+      if (!dom) return false;
+      if (d === null) d = dom;
+      else if (dom !== d) return false;
+    }
+    return d !== null;
+  };
+
   // ── 1. Domain candidates (with content-type qualification) ──────────────
   const domainMap = new Map<string, TabInfo[]>();
   for (const tab of tabs) {
@@ -592,8 +705,7 @@ export function getSmartSuggestions(tabs: TabInfo[], existingTitles: Set<string>
     if (domTabs.length < 2) continue;
     if (isSearchEngineDomain(domain)) continue;
     const baseName = getDomainCategory(domain);
-    const isKnownBrand = !!DOMAIN_NAME_HINTS[domain] ||
-      (domain.split('.').length > 2 && !!DOMAIN_NAME_HINTS[domain.split('.').slice(-2).join('.')]);
+    const isKnownBrand = isKnownBrandDomain(domain);
     const contentTypes = domTabs.map((t) => detectContentType(t.url)).filter(Boolean) as string[];
     const contentCounts = new Map<string, number>();
     for (const ct of contentTypes) contentCounts.set(ct, (contentCounts.get(ct) ?? 0) + 1);
@@ -629,6 +741,28 @@ export function getSmartSuggestions(tabs: TabInfo[], existingTitles: Set<string>
     });
   }
 
+  // ── 1c. Cross-app activity candidates (e.g. Calendar across Google + Outlook) ──
+  const activityMap = new Map<string, { label: string; tabs: TabInfo[] }>();
+  for (const tab of tabs) {
+    const act = getActivityCategory(tab.url);
+    if (!act) continue;
+    let entry = activityMap.get(act.category);
+    if (!entry) { entry = { label: act.label, tabs: [] }; activityMap.set(act.category, entry); }
+    entry.tabs.push(tab);
+  }
+  for (const [, { label, tabs: actTabs }] of activityMap) {
+    if (actTabs.length < 2) continue;
+    // Single-site activity is already covered by its domain candidate; only offer
+    // the activity grouping when it bridges multiple sites.
+    const domains = new Set(actTabs.map((t) => getDomain(t.url)));
+    if (domains.size < 2) continue;
+    candidates.push({
+      label,
+      tabIds: new Set(actTabs.map((t) => t.tabId)),
+      score: actTabs.length * 1.4,
+    });
+  }
+
   // ── 2. Academic / course code candidates ───────────────────────────────
   const courseTabs: TabInfo[] = [];
   for (const tab of tabs) {
@@ -659,10 +793,14 @@ export function getSmartSuggestions(tabs: TabInfo[], existingTitles: Set<string>
   }
   for (const [brand, brandTabs] of brandMap) {
     if (brandTabs.length < 2) continue;
+    const ids = new Set(brandTabs.map((t) => t.tabId));
+    // For "Outlook - <name>" style titles the trailing segment is the person's
+    // name, not a brand. If the tabs are all one known-brand site, demote it so
+    // the brand/domain candidate wins.
     candidates.push({
       label: capitalize(brand),
-      tabIds: new Set(brandTabs.map((t) => t.tabId)),
-      score: brandTabs.length * 1.3,
+      tabIds: ids,
+      score: brandTabs.length * (allSameDomain(ids) ? 0.5 : 1.3),
     });
   }
 
@@ -680,7 +818,7 @@ export function getSmartSuggestions(tabs: TabInfo[], existingTitles: Set<string>
   }
   for (const [bigram, ids] of bigramMap) {
     if (ids.size < 2) continue;
-    candidates.push({ label: capitalize(bigram), tabIds: ids, score: ids.size * 1.5 });
+    candidates.push({ label: capitalize(bigram), tabIds: ids, score: ids.size * (allSameDomain(ids) ? 0.5 : 1.5) });
   }
 
   // ── 5. Unigram candidates ──────────────────────────────────────────────
@@ -697,7 +835,7 @@ export function getSmartSuggestions(tabs: TabInfo[], existingTitles: Set<string>
   }
   for (const [word, ids] of wordMap) {
     if (ids.size < 2) continue;
-    candidates.push({ label: capitalize(word), tabIds: ids, score: ids.size * 1.0 });
+    candidates.push({ label: capitalize(word), tabIds: ids, score: ids.size * (allSameDomain(ids) ? 0.4 : 1.0) });
   }
 
   // ── 6. URL path segment candidates ─────────────────────────────────────
@@ -719,7 +857,7 @@ export function getSmartSuggestions(tabs: TabInfo[], existingTitles: Set<string>
   }
   for (const [seg, ids] of pathMap) {
     if (ids.size < 2) continue;
-    candidates.push({ label: capitalize(seg), tabIds: ids, score: ids.size * 1.2 });
+    candidates.push({ label: capitalize(seg), tabIds: ids, score: ids.size * (allSameDomain(ids) ? 0.5 : 1.2) });
   }
 
   // ── Overlap-based selection ───────────────────────────────────────────

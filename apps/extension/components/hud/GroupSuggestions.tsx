@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TabInfo } from '@/lib/types';
 import type { TabActions } from '@/lib/hooks/useTabActions';
 import type { SmartSuggestion, GroupAddSuggestion } from '@/lib/group-utils';
@@ -24,15 +24,22 @@ interface GroupSuggestionsProps {
   selectedTabs?: Set<number>;
   groupFilter?: Set<number>;
   onGroupFilterToggle?: (groupId: number) => void;
+  // When a Groq key is set, skip the heuristic and show AI-organized pills directly.
+  aiEnabled?: boolean;
 }
 
 export function GroupSuggestions({
-  tabs, actions, selectedTabs, groupFilter, onGroupFilterToggle,
+  tabs, actions, selectedTabs, groupFilter, onGroupFilterToggle, aiEnabled,
 }: GroupSuggestionsProps) {
   const drag = useDragContext();
   const [hoveredId, setHoveredId] = useState<number | string | null>(null);
   const [suggestions, setSuggestions] = useState<SmartSuggestion[]>([]);
   const [addSuggestions, setAddSuggestions] = useState<GroupAddSuggestion[]>([]);
+  // Cache of the AI's groups keyed by the ungrouped tab-id set. Re-renders for the
+  // same set re-show the AI groups instead of letting the heuristic clobber them,
+  // and we only message the background when the set actually changes.
+  const aiCache = useRef<{ sig: string; groups: SmartSuggestion[] } | null>(null);
+  const requestedSig = useRef<string>('');
 
   useEffect(() => {
     const existingTitles = new Set<string>();
@@ -41,9 +48,55 @@ export function GroupSuggestions({
     }
     const ungrouped = tabs.filter((t) => !t.groupId);
     const grouped = tabs.filter((t) => !!t.groupId);
-    setSuggestions(getSmartSuggestions(ungrouped, existingTitles));
     setAddSuggestions(getGroupAddSuggestions(ungrouped, grouped));
-  }, [tabs]);
+
+    const sig = ungrouped.map((t) => t.tabId).sort((a, b) => a - b).join(',');
+    const heuristicPills = getSmartSuggestions(ungrouped, existingTitles);
+
+    // The heuristic is always the primary output - show it immediately. If a Groq
+    // key is set we also fire a narrow refinement call (merge near-duplicate pills,
+    // drop redundant ones, attach orphan tabs) and swap the refined pills in when
+    // they arrive. The heuristic stays visible until refinement returns - no blank.
+    setSuggestions(heuristicPills);
+
+    if (!aiEnabled || heuristicPills.length === 0) return;
+
+    if (aiCache.current?.sig === sig) {
+      setSuggestions(aiCache.current.groups);
+      return;
+    }
+    if (requestedSig.current === sig) return;
+    requestedSig.current = sig;
+
+    // Orphans = ungrouped tabs not claimed by any heuristic pill. Capped at 20
+    // in the background to bound token cost.
+    const pillTabIds = new Set<number>();
+    for (const p of heuristicPills) for (const id of p.tabIds) pillTabIds.add(id);
+    const orphans = ungrouped
+      .filter((t) => !pillTabIds.has(t.tabId))
+      .map((t) => ({ tabId: t.tabId, title: t.title, domain: getDomain(t.url) }));
+
+    chrome.runtime
+      .sendMessage({
+        type: 'refine-group-suggestions',
+        payload: {
+          pills: heuristicPills.map((p) => ({ label: p.label, tabIds: p.tabIds })),
+          orphans,
+        },
+      })
+      .then((resp: { refined: Array<{ label: string; tabIds: number[] }> | null }) => {
+        if (requestedSig.current !== sig) return;
+        if (!resp?.refined) return; // no refinement available; keep heuristic on screen
+        const ungroupedIds = new Set(ungrouped.map((t) => t.tabId));
+        const cleaned = resp.refined
+          .map((g) => ({ label: g.label, tabIds: g.tabIds.filter((id) => ungroupedIds.has(id)) }))
+          .filter((g) => g.tabIds.length >= 2);
+        if (cleaned.length === 0) return;
+        aiCache.current = { sig, groups: cleaned };
+        setSuggestions(cleaned);
+      })
+      .catch(() => { /* refinement is best-effort; heuristic already showing */ });
+  }, [tabs, aiEnabled]);
 
   const existingGroups = useMemo(() => {
     const groups = new Map<number, { groupId: number; title: string; color: string; count: number }>();
