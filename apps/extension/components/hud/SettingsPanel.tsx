@@ -48,10 +48,18 @@ function GroqKeyCard({ value, onSave }: { value: string; onSave: (key: string) =
     return (
       <div className="flex items-center justify-between gap-2 mt-1.5">
         <div className="flex items-center gap-2 min-w-0">
-          <span style={{ color: 'rgba(100,220,160,0.85)', fontSize: 11 }}>✓</span>
-          <span className="text-[11px] text-white/55">AI ready</span>
           <span
-            className="text-[10px] text-white/30 truncate font-mono"
+            className="block shrink-0 rounded-full"
+            style={{
+              width: 7,
+              height: 7,
+              background: 'rgba(100,220,160,0.9)',
+              boxShadow: '0 0 6px rgba(100,220,160,0.45)',
+            }}
+          />
+          <span className="text-[11px] text-white/55 whitespace-nowrap shrink-0">AI ready</span>
+          <span
+            className="text-[10px] text-white/30 truncate font-mono min-w-0"
             style={{ maxWidth: 110 }}
             title={masked}
           >
@@ -556,6 +564,9 @@ export function SettingsPanel({
                 <span className="text-[12px] text-white/40 leading-tight mt-0.5">Your AI assistant</span>
               </div>
             </div>
+            <p className="text-[11px] text-white/50 leading-snug mb-2">
+              Add your Groq key to refine bottom-bar group suggestions, polish group names when you organize tabs, and power the <span className="font-mono text-white/65">@</span> AI assistant.
+            </p>
             {settings !== null && (
               <div className="flex flex-col gap-1 mt-1.5">
                 <GroqKeyCard

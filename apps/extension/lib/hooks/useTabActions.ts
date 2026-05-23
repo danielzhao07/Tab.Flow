@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import type { TabBookmark } from '@/lib/bookmarks';
 import type { UndoRecord, TabInfo } from '@/lib/types';
 import type { HudState } from './useHudState';
-import { getDomain, getGroupTitle, getSmartGroupName, findRelatedTabs } from '@/lib/group-utils';
+import { getDomain, getGroupTitle, getSmartGroupName, findRelatedTabs, hasStrongGroupSignal } from '@/lib/group-utils';
 
 /** Wrapper that sends a message to the background and throws on error responses. */
 async function sendMsg<T = any>(type: string, payload?: any): Promise<T> {
@@ -20,6 +20,10 @@ export interface TabActions {
   closeDuplicates: () => void;
   groupSelectedTabs: () => Promise<void>;
   groupTabIds: (tabIds: number[]) => Promise<void>;
+  /** Create a group with an explicit user-provided name + color (used by the GroupEditor modal). */
+  createGroupWithName: (tabIds: number[], name: string, color: string) => Promise<void>;
+  /** Update an existing group's title and/or color (pencil edit). */
+  updateGroup: (groupId: number, name: string, color: string) => Promise<void>;
   ungroupSelectedTabs: () => Promise<void>;
   dissolveGroup: (groupId: number) => Promise<void>;
   toggleBookmark: (tabId: number) => Promise<void>;
@@ -189,13 +193,24 @@ export function useTabActions(s: HudState): TabActions {
     if (tabIds.length < 2) return;
     const tabInfos = tabIds.map((id) => s.tabs.find((t) => t.tabId === id)).filter(Boolean) as TabInfo[];
     if (tabInfos.length < 2) return;
-    const title = getSmartGroupName(tabInfos);
     const topDomain = getDomain(tabInfos[0].url);
     const usedColors = new Set(s.tabs.filter((t) => t.groupColor).map((t) => t.groupColor!));
     const color = pickGroupColor(topDomain, usedColors);
+
+    // Low-correlation guard: if the heuristic has no strong signal (different
+    // domains, no shared bigram/keyword/path/category), prompt the user to
+    // name the group themselves rather than guessing.
+    if (!hasStrongGroupSignal(tabInfos)) {
+      s.setGroupEditor({ mode: 'create', tabIds, suggestedName: '', suggestedColor: color });
+      return;
+    }
+
+    const title = getSmartGroupName(tabInfos);
     pushUndo({ type: 'group', label: `Grouped ${tabIds.length} tabs`, timestamp: Date.now(), tabIds });
     try {
-      await sendMsg('group-tabs', { tabIds, title, color });
+      // aiRefineName: this is a user-initiated manual group (not a suggestion
+      // pick), so let the AI polish the heuristic name if a key is set.
+      await sendMsg('group-tabs', { tabIds, title, color, aiRefineName: true });
       s.fetchTabs();
     } catch (e) {
       const toast = (msg: string) => (s as any).addToast?.(msg, 'error');
@@ -208,20 +223,55 @@ export function useTabActions(s: HudState): TabActions {
     if (s.selectedTabs.size === 0) return;
     const tabIds = [...s.selectedTabs];
     const selectedTabInfos = tabIds.map((id) => s.tabs.find((t) => t.tabId === id)).filter(Boolean) as TabInfo[];
-    // Generate name from titles first (instant), don't block on description fetch
-    const title = getSmartGroupName(selectedTabInfos);
     const topDomain = getDomain(selectedTabInfos[0]?.url ?? '');
     const usedColors = new Set(s.tabs.filter((t) => t.groupColor).map((t) => t.groupColor!));
     const color = pickGroupColor(topDomain, usedColors);
+
+    // Low-correlation guard: prompt the user when the heuristic has no strong
+    // signal so they can name the group themselves.
+    if (!hasStrongGroupSignal(selectedTabInfos)) {
+      s.setGroupEditor({ mode: 'create', tabIds, suggestedName: '', suggestedColor: color });
+      return;
+    }
+
+    // Generate name from titles first (instant), don't block on description fetch
+    const title = getSmartGroupName(selectedTabInfos);
     pushUndo({ type: 'group', label: `Grouped ${tabIds.length} tabs`, timestamp: Date.now(), tabIds });
     try {
-      await sendMsg('group-tabs', { tabIds, title, color });
+      // aiRefineName: manual multi-select grouping - AI polishes the heuristic name when a key is set.
+      await sendMsg('group-tabs', { tabIds, title, color, aiRefineName: true });
       s.setSelectedTabs(new Set());
       s.fetchTabs();
     } catch {
       toast('Failed to group tabs');
     }
   }, [s, pushUndo]);
+
+  /** Create a group with an explicit user-provided name + color (from the GroupEditor modal). */
+  const createGroupWithName = useCallback(async (tabIds: number[], name: string, color: string) => {
+    if (tabIds.length < 2) return;
+    pushUndo({ type: 'group', label: `Grouped ${tabIds.length} tabs`, timestamp: Date.now(), tabIds });
+    try {
+      // No aiRefineName: the user picked the name explicitly, respect it verbatim.
+      await sendMsg('group-tabs', { tabIds, title: name, color });
+      s.setSelectedTabs(new Set());
+      s.fetchTabs();
+    } catch {
+      const toast = (msg: string) => (s as any).addToast?.(msg, 'error');
+      toast('Failed to group tabs');
+    }
+  }, [s, pushUndo]);
+
+  /** Rename / recolor an existing group (pencil edit on a group pill). */
+  const updateGroup = useCallback(async (groupId: number, name: string, color: string) => {
+    try {
+      await sendMsg('rename-group', { groupId, title: name, color });
+      s.fetchTabs();
+    } catch {
+      const toast = (msg: string) => (s as any).addToast?.(msg, 'error');
+      toast('Failed to update group');
+    }
+  }, [s]);
 
   const ungroupSelectedTabs = useCallback(async () => {
     const toast = (msg: string) => (s as any).addToast?.(msg, 'error');
@@ -632,6 +682,7 @@ export function useTabActions(s: HudState): TabActions {
     switchToTab, closeTab, togglePin, toggleSelect, closeSelectedTabs, closeDuplicates,
     groupSelectedTabs, ungroupSelectedTabs, dissolveGroup, toggleBookmark, saveNote,
     moveToWindow, reorderTabs, toggleMute, closeByDomain, groupSuggestionTabs, groupTabIds,
+    createGroupWithName, updateGroup,
     restoreSession, reopenLastClosed, selectAll, duplicateTab, moveToNewWindow,
     moveSelectedToNewWindow, reloadTab, groupTab, ungroupTab, addToGroup,
     pinSelectedTabs, bookmarkSelectedTabs, muteSelectedTabs, duplicateSelectedTabs, reloadSelectedTabs,

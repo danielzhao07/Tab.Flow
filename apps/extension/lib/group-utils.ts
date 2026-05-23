@@ -143,6 +143,23 @@ export function getSmartGroupName(tabs: TabInfo[], descriptions?: Record<number,
     return desc ? `${tab.title} ${desc}` : tab.title;
   };
 
+  // 0a. Single-site short-circuit. If every tab is from the same domain, the
+  // domain/brand is almost always the correct label - shared title text on one
+  // site is usually per-page or per-account noise (e.g. the user's name on
+  // Outlook). Skip the bigram/keyword stages entirely.
+  const domains = new Set(tabs.map((t) => getDomain(t.url)).filter(Boolean));
+  if (domains.size === 1) {
+    const onlyDomain = [...domains][0];
+    if (isSearchEngineDomain(onlyDomain)) return 'Search';
+    const baseName = getDomainCategory(onlyDomain);
+    const contentTypes = tabs.map((t) => detectContentType(t.url)).filter(Boolean) as string[];
+    const ctCounts = new Map<string, number>();
+    for (const ct of contentTypes) ctCounts.set(ct, (ctCounts.get(ct) ?? 0) + 1);
+    const topCT = [...ctCounts.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (topCT && topCT[1] >= tabs.length * 0.5) return `${baseName} ${topCT[0]}`;
+    return baseName;
+  }
+
   // 0. Check cross-domain semantic category (AI Chats, Social, etc.)
   const catCounts = new Map<string, { count: number; label: string }>();
   for (const tab of tabs) {
@@ -155,12 +172,13 @@ export function getSmartGroupName(tabs: TabInfo[], descriptions?: Record<number,
   }
   const topCat = [...catCounts.entries()].sort((a, b) => b[1].count - a[1].count)[0];
   // Use semantic category if it covers most tabs AND tabs span multiple domains
-  if (topCat && topCat[1].count >= tabs.length * 0.6) {
-    const domains = new Set(tabs.map((t) => getDomain(t.url)));
-    if (domains.size >= 2) return topCat[1].label;
+  if (topCat && topCat[1].count >= tabs.length * 0.6 && domains.size >= 2) {
+    return topCat[1].label;
   }
 
-  // 1. Try shared bigrams across tab titles + descriptions (most descriptive)
+  // 1. Try shared bigrams across tab titles + descriptions (most descriptive).
+  // For only 2 tabs, require the bigram to span 2 DIFFERENT domains - otherwise
+  // it's likely per-page noise we missed in the single-site short-circuit above.
   const bigramCounts = new Map<string, number>();
   for (const tab of tabs) {
     for (const bg of new Set(titleBigrams(textForTab(tab)))) {
@@ -172,17 +190,21 @@ export function getSmartGroupName(tabs: TabInfo[], descriptions?: Record<number,
     .sort((a, b) => b[1] - a[1])[0];
   if (bestBigram) return capitalize(bestBigram[0]);
 
-  // 2. Try shared keywords across titles + descriptions
-  const wordCounts = new Map<string, number>();
-  for (const tab of tabs) {
-    for (const w of new Set(titleKeywords(textForTab(tab)))) {
-      wordCounts.set(w, (wordCounts.get(w) ?? 0) + 1);
+  // 2. Try shared keywords across titles + descriptions. Skip for 2-tab groups -
+  // a single coincidental shared word between just two tabs is too noisy
+  // (e.g. both titles happen to contain "Tutorial" or "Guide").
+  if (tabs.length >= 3) {
+    const wordCounts = new Map<string, number>();
+    for (const tab of tabs) {
+      for (const w of new Set(titleKeywords(textForTab(tab)))) {
+        wordCounts.set(w, (wordCounts.get(w) ?? 0) + 1);
+      }
     }
+    const bestWord = [...wordCounts.entries()]
+      .filter(([, c]) => c >= 2 && c >= tabs.length * 0.4)
+      .sort((a, b) => b[1] - a[1])[0];
+    if (bestWord) return capitalize(bestWord[0]);
   }
-  const bestWord = [...wordCounts.entries()]
-    .filter(([, c]) => c >= 2 && c >= tabs.length * 0.4)
-    .sort((a, b) => b[1] - a[1])[0];
-  if (bestWord) return capitalize(bestWord[0]);
 
   // 3. Try shared URL path segments (e.g. /docs/, /api/, /learn/)
   const pathSegCounts = new Map<string, number>();
@@ -223,6 +245,85 @@ export function getSmartGroupName(tabs: TabInfo[], descriptions?: Record<number,
   // If tabs span multiple domains, try semantic category label
   if (topCat && topCat[1].count >= tabs.length * 0.4) return topCat[1].label;
   return domainName;
+}
+
+/**
+ * Returns false when the tabs being grouped have no meaningful shared signal -
+ * different domains, no shared bigram, no shared keyword (for 3+ tabs), no
+ * shared path segment. In that case `getSmartGroupName` would only be able to
+ * fall back to one tab's domain, which is a poor label, and the UI should
+ * prompt the user to name the group themselves.
+ */
+export function hasStrongGroupSignal(tabs: TabInfo[]): boolean {
+  if (tabs.length === 0) return false;
+  if (tabs.length === 1) return true;
+
+  // Single-site groups always get a clean domain/brand label.
+  const domains = new Set(tabs.map((t) => getDomain(t.url)).filter(Boolean));
+  if (domains.size === 1) return true;
+
+  // Cross-domain semantic category covering most tabs (AI Chats, Social, etc.).
+  const catCounts = new Map<string, number>();
+  for (const tab of tabs) {
+    const cat = getDomainSemanticCategory(getDomain(tab.url));
+    if (cat) catCounts.set(cat.category, (catCounts.get(cat.category) ?? 0) + 1);
+  }
+  const topCat = Math.max(0, ...catCounts.values());
+  if (topCat >= tabs.length * 0.6) return true;
+
+  // Activity category (Calendar, Email, Meetings, etc.) - same threshold.
+  const actCounts = new Map<string, number>();
+  for (const tab of tabs) {
+    const act = getActivityCategory(tab.url);
+    if (act) actCounts.set(act.category, (actCounts.get(act.category) ?? 0) + 1);
+  }
+  const topAct = Math.max(0, ...actCounts.values());
+  if (topAct >= tabs.length * 0.6) return true;
+
+  // Shared bigram across at least 40% of tabs and at least 2 tabs.
+  const bigramCounts = new Map<string, number>();
+  for (const tab of tabs) {
+    for (const bg of new Set(titleBigrams(tab.title))) {
+      bigramCounts.set(bg, (bigramCounts.get(bg) ?? 0) + 1);
+    }
+  }
+  for (const c of bigramCounts.values()) {
+    if (c >= 2 && c >= tabs.length * 0.4) return true;
+  }
+
+  // Shared single keyword - only meaningful for 3+ tabs.
+  if (tabs.length >= 3) {
+    const wordCounts = new Map<string, number>();
+    for (const tab of tabs) {
+      for (const w of new Set(titleKeywords(tab.title))) {
+        wordCounts.set(w, (wordCounts.get(w) ?? 0) + 1);
+      }
+    }
+    for (const c of wordCounts.values()) {
+      if (c >= 2 && c >= tabs.length * 0.4) return true;
+    }
+  }
+
+  // Shared URL path segment.
+  const pathSegCounts = new Map<string, number>();
+  for (const tab of tabs) {
+    try {
+      const segments = new URL(tab.url).pathname
+        .split('/')
+        .filter((s) => s.length >= 3 && !/^\d+$/.test(s));
+      for (const seg of new Set(segments)) {
+        const clean = seg.replace(/[-_]/g, ' ').toLowerCase();
+        if (!STOP_WORDS.has(clean) && clean.length >= 3) {
+          pathSegCounts.set(clean, (pathSegCounts.get(clean) ?? 0) + 1);
+        }
+      }
+    } catch { /* ignore invalid URLs */ }
+  }
+  for (const c of pathSegCounts.values()) {
+    if (c >= 2 && c >= tabs.length * 0.4) return true;
+  }
+
+  return false;
 }
 
 // ── Smart group suggestions ──────────────────────────────────────────────────

@@ -26,10 +26,12 @@ interface GroupSuggestionsProps {
   onGroupFilterToggle?: (groupId: number) => void;
   // When a Groq key is set, skip the heuristic and show AI-organized pills directly.
   aiEnabled?: boolean;
+  // Pencil edit on an existing group pill - opens the rename/recolor editor.
+  onEditGroup?: (g: { groupId: number; title: string; color: string }) => void;
 }
 
 export function GroupSuggestions({
-  tabs, actions, selectedTabs, groupFilter, onGroupFilterToggle, aiEnabled,
+  tabs, actions, selectedTabs, groupFilter, onGroupFilterToggle, aiEnabled, onEditGroup,
 }: GroupSuggestionsProps) {
   const drag = useDragContext();
   const [hoveredId, setHoveredId] = useState<number | string | null>(null);
@@ -175,6 +177,36 @@ export function GroupSuggestions({
                 {g.count}
               </span>
             </button>
+
+            {/* Edit (rename + recolor) button */}
+            {onEditGroup && (
+              <button
+                className="flex items-center justify-center px-1.5 transition-colors"
+                style={{
+                  borderLeft: '1px solid rgba(255,255,255,0.06)',
+                  color: 'rgba(255,255,255,0.2)',
+                  outline: 'none',
+                  cursor: 'pointer',
+                }}
+                onMouseEnter={(e) => {
+                  (e.currentTarget as HTMLElement).style.color = g.color;
+                  (e.currentTarget as HTMLElement).style.background = g.color + '14';
+                }}
+                onMouseLeave={(e) => {
+                  (e.currentTarget as HTMLElement).style.color = 'rgba(255,255,255,0.2)';
+                  (e.currentTarget as HTMLElement).style.background = 'transparent';
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEditGroup({ groupId: g.groupId, title: g.title, color: colorNameFromHex(g.color) });
+                }}
+                title={`Rename or recolor "${g.title}"`}
+              >
+                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+                </svg>
+              </button>
+            )}
 
             {/* Dissolve button */}
             <button

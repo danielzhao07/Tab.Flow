@@ -75,6 +75,17 @@ export interface HudState {
   contextMenu: { x: number; y: number; tabId: number } | null;
   setContextMenu: Dispatch<SetStateAction<{ x: number; y: number; tabId: number } | null>>;
 
+  // Group name/color editor (manual create when correlation is low, or pencil edit)
+  groupEditor:
+    | { mode: 'create'; tabIds: number[]; suggestedName: string; suggestedColor: string }
+    | { mode: 'edit'; groupId: number; initialName: string; initialColor: string }
+    | null;
+  setGroupEditor: Dispatch<SetStateAction<
+    | { mode: 'create'; tabIds: number[]; suggestedName: string; suggestedColor: string }
+    | { mode: 'edit'; groupId: number; initialName: string; initialColor: string }
+    | null
+  >>;
+
   // Computed
   displayTabs: TabInfo[];
   duplicateMap: Map<string, number[]>;
@@ -137,6 +148,11 @@ export function useHudState(): HudState {
   const [undoToast, setUndoToast] = useState<{ message: string } | null>(null);
   const [otherWindows, setOtherWindows] = useState<OtherWindow[]>([]);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; tabId: number } | null>(null);
+  const [groupEditor, setGroupEditor] = useState<
+    | { mode: 'create'; tabIds: number[]; suggestedName: string; suggestedColor: string }
+    | { mode: 'edit'; groupId: number; initialName: string; initialColor: string }
+    | null
+  >(null);
   const [thumbnails, setThumbnails] = useState<Map<number, string>>(new Map());
   const [ogImages, setOgImages] = useState<Map<number, string>>(new Map());
   const [groupFilter, setGroupFilter] = useState<Set<number>>(new Set());
@@ -335,6 +351,7 @@ export function useHudState(): HudState {
     closingTabIds, setClosingTabIds,
     undoStack, setUndoStack,
     contextMenu, setContextMenu,
+    groupEditor, setGroupEditor,
     thumbnails, setThumbnails,
     ogImages, setOgImages,
     displayTabs, duplicateMap, duplicateUrls, duplicateCount,

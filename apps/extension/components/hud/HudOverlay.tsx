@@ -15,6 +15,7 @@ import { Toast } from './Toast';
 import { CommandPalette, useCommands } from './CommandPalette';
 import { GroupSuggestions } from './GroupSuggestions';
 import { SettingsPanel } from './SettingsPanel';
+import { GroupEditor } from './GroupEditor';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { checkHealth } from '@/lib/api-client';
 import { getStoredTokens, type TokenSet } from '@/lib/auth';
@@ -669,6 +670,7 @@ export function HudOverlay() {
             selectedTabs={s.selectedTabs}
             groupFilter={s.groupFilter}
             aiEnabled={!!s.settings?.groqApiKey}
+            onEditGroup={(g) => s.setGroupEditor({ mode: 'edit', groupId: g.groupId, initialName: g.title, initialColor: g.color })}
             onGroupFilterToggle={(gid) => s.setGroupFilter((prev) => {
               const next = new Set(prev);
               if (next.has(gid)) next.delete(gid);
@@ -737,6 +739,34 @@ export function HudOverlay() {
           {...t}
           index={i}
           onDismiss={(id) => s.setToasts((prev) => prev.filter((tt) => tt.id !== id))}
+        />
+      ))}
+      {s.groupEditor && (s.groupEditor.mode === 'create' ? (
+        <GroupEditor
+          heading="Name this group"
+          subheading={`These ${s.groupEditor.tabIds.length} tabs don't share an obvious theme, so we couldn't think of a name`}
+          initialName={s.groupEditor.suggestedName}
+          initialColor={s.groupEditor.suggestedColor}
+          saveLabel="Create group"
+          onCancel={() => s.setGroupEditor(null)}
+          onSave={({ name, color }) => {
+            const { tabIds } = s.groupEditor as { mode: 'create'; tabIds: number[]; suggestedName: string; suggestedColor: string };
+            s.setGroupEditor(null);
+            a.createGroupWithName(tabIds, name, color);
+          }}
+        />
+      ) : (
+        <GroupEditor
+          heading="Rename group"
+          initialName={s.groupEditor.initialName}
+          initialColor={s.groupEditor.initialColor}
+          saveLabel="Save"
+          onCancel={() => s.setGroupEditor(null)}
+          onSave={({ name, color }) => {
+            const { groupId } = s.groupEditor as { mode: 'edit'; groupId: number; initialName: string; initialColor: string };
+            s.setGroupEditor(null);
+            a.updateGroup(groupId, name, color);
+          }}
         />
       ))}
     </div>

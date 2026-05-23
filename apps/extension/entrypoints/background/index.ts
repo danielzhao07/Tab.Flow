@@ -326,7 +326,10 @@ async function getChromeBookmarks(): Promise<{ url: string; title: string }[]> {
  * Returns null if no API key, API fails, or response is invalid.
  * Used as an upgrade over the heuristic getSmartGroupName().
  */
-async function tryAIGroupName(tabs: Array<{ title: string; url: string }>): Promise<string | null> {
+async function tryAIGroupName(
+  tabs: Array<{ title: string; url: string }>,
+  proposedName?: string,
+): Promise<string | null> {
   try {
     const settings = await getSettings();
     const apiKey = settings.groqApiKey;
@@ -336,6 +339,10 @@ async function tryAIGroupName(tabs: Array<{ title: string; url: string }>): Prom
       const domain = (() => { try { return new URL(t.url).hostname.replace('www.', ''); } catch { return t.url; } })();
       return `${i + 1}. "${t.title}" (${domain})`;
     }).join('\n');
+
+    const userContent = proposedName
+      ? `Proposed name: "${proposedName}"\n\nTabs:\n${tabList}\n\nReturn the proposed name UNCHANGED unless it is clearly weak. Default to passthrough.`
+      : `Tabs:\n${tabList}\n\nProduce a name.`;
 
     const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
@@ -348,9 +355,18 @@ async function tryAIGroupName(tabs: Array<{ title: string; url: string }>): Prom
         messages: [
           {
             role: 'system',
-            content: 'You name browser tab groups. Given a list of tabs, respond with ONLY a JSON object: {"name": "short group name"}. The name must be 1-3 words, descriptive, and concise. Use semantic meaning, not literal words from titles. For example, coding docs tabs → "Dev Docs", university course pages → "Courses", multiple ChatGPT conversations → "AI Chats". Never use generic words like "Tabs", "Group", "Browsing", "Web".',
+            content:
+              'You name browser tab groups. Output JSON only: {"name": "1-2 word label"}.\n\n' +
+              'If a proposed name is given, your job is REVIEW, not naming. Default behavior: return the proposed name UNCHANGED. Only override it when the proposed name is clearly weak - meaning one of:\n' +
+              '- a bare lowercase domain ("outlook.com", "reddit", "github")\n' +
+              '- an empty generic ("Tab", "Tabs", "Group", "Other", "Misc", "Search", "Page", "Sites")\n' +
+              '- inaccurate - it does not describe what the tabs actually share\n' +
+              '- a coincidental shared keyword that is not the tabs\' real theme (e.g. a person\'s name)\n' +
+              'Otherwise return the proposed name VERBATIM, even if you can think of something fancier. Do not "improve" names that are already fine.\n\n' +
+              'If no proposed name is given, produce a new one from the tabs.\n\n' +
+              'Either way the name must be 1-2 words, the plainest everyday word for what the tabs share - e.g. calendar tabs are "Calendar" (not "Calendars View"), planet/NASA tabs are "Space" (not "Space Exploration"), flight/hotel sites are "Travel". Avoid filler ("View", "Hub", "Portal", "Center", "Management", "Exploration", "Resources") and generics ("Tabs", "Group", "Web", "Browsing", "Misc", "Other", "Sites").',
           },
-          { role: 'user', content: `Name this tab group:\n${tabList}` },
+          { role: 'user', content: userContent },
         ],
         response_format: { type: 'json_object' },
         temperature: 0.1,
@@ -967,7 +983,7 @@ export default defineBackground(() => {
     }
 
     if (message.type === 'group-tabs') {
-      const { tabIds, title, color, groupId: targetGroupId } = message.payload;
+      const { tabIds, title, color, groupId: targetGroupId, aiRefineName } = message.payload;
       (async () => {
         try {
           // Filter to tabs that still exist (undo records may reference since-closed tabs)
@@ -1006,10 +1022,11 @@ export default defineBackground(() => {
           broadcastUpdate();
           sendResponse({ success: true, groupId: resolvedGroupId });
 
-          // Auto-name with Groq only when the caller did NOT provide a title.
-          // A provided title (e.g. a chosen bottom-bar suggestion, or a user/heuristic
-          // name) is authoritative and must never be overwritten by AI.
-          if (targetGroupId == null && !title) {
+          // Auto-name/refine with Groq:
+          // - When no title was provided (auto-grouping path), name from scratch.
+          // - When aiRefineName is true (manual user grouping), polish the heuristic
+          //   title. Suggestion-pill picks omit the flag, so their chosen name is kept.
+          if (targetGroupId == null && (!title || aiRefineName)) {
             const groupTabs = await Promise.all(
               validTabIds.map((id: number) => chrome.tabs.get(id).catch(() => null))
             );
@@ -1017,9 +1034,14 @@ export default defineBackground(() => {
               .filter((t): t is chrome.tabs.Tab => t !== null)
               .map((t) => ({ title: t.title || '', url: t.url || '' }));
             if (tabData.length >= 1) {
-              tryAIGroupName(tabData).then(async (aiName) => {
-                if (!aiName) return;
+              const baselineTitle = title || '';
+              tryAIGroupName(tabData, baselineTitle || undefined).then(async (aiName) => {
+                if (!aiName || aiName === baselineTitle) return;
                 try {
+                  // Safety: if the user manually renamed the group while the AI
+                  // was thinking, don't overwrite their choice.
+                  const current = await chrome.tabGroups.get(resolvedGroupId);
+                  if (current.title !== baselineTitle) return;
                   await chrome.tabGroups.update(resolvedGroupId, { title: aiName });
                   for (const tabId of validTabIds) {
                     await updateTab(tabId, { groupTitle: aiName });
