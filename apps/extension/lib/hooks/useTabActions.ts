@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import type { TabBookmark } from '@/lib/bookmarks';
 import type { UndoRecord, TabInfo } from '@/lib/types';
 import type { HudState } from './useHudState';
-import { getDomain, getGroupTitle, getSmartGroupName, findRelatedTabs, hasStrongGroupSignal } from '@/lib/group-utils';
+import { getDomain, getGroupTitle, getSmartGroupName, hasStrongGroupSignal } from '@/lib/group-utils';
 
 /** Wrapper that sends a message to the background and throws on error responses. */
 async function sendMsg<T = any>(type: string, payload?: any): Promise<T> {
@@ -409,18 +409,12 @@ export function useTabActions(s: HudState): TabActions {
   }, [s, pushUndo]);
 
   const groupSuggestionTabs = useCallback(async (tabIds: number[], label: string) => {
-    // Expand the suggestion to include related ungrouped tabs that belong in the
-    // same group (same domain, brand, semantic category, or keyword overlap).
-    // Only consider tabs in the current window - never pull from other windows.
-    const windowTabs = s.currentWindowId
-      ? s.tabs.filter((t) => t.windowId === s.currentWindowId)
-      : s.tabs;
-    const seedTabs = windowTabs.filter((t) => tabIds.includes(t.tabId));
-    const extraIds = findRelatedTabs(seedTabs, windowTabs, label);
-    const allIds = [...new Set([...tabIds, ...extraIds])];
-    if (allIds.length >= 2) {
-      pushUndo({ type: 'group', label: `Grouped ${allIds.length} tabs → "${label}"`, timestamp: Date.now(), tabIds: allIds });
-    }
+    // Group EXACTLY the tabs the pill lists - no silent expansion. The pill's
+    // count must match what actually gets grouped (expanding here surprised the
+    // user: a "3" pill was grouping more than 3).
+    const allIds = [...new Set(tabIds)];
+    if (allIds.length < 2) return;
+    pushUndo({ type: 'group', label: `Grouped ${allIds.length} tabs → "${label}"`, timestamp: Date.now(), tabIds: allIds });
 
     const firstTab = s.tabs.find((t) => t.tabId === allIds[0]);
     const topDomain = getDomain(firstTab?.url ?? '');

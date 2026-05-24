@@ -25,6 +25,7 @@ interface TabGridProps {
   ogImages?: Map<number, string>;
   closingTabIds?: Set<number>;
   onContextMenuOpen?: (x: number, y: number, items: ContextMenuItem[]) => void;
+  onEditGroup?: (g: { groupId: number; title: string; color: string }) => void;
 }
 
 const FOLDER_TAB_H_DEFAULT = 26;
@@ -32,12 +33,13 @@ const FOLDER_TAB_H_COMPACT  = 18;
 
 export function TabGrid({
   tabs, selectedIndex, selectedTabs, bookmarkedUrls, duplicateUrls,
-  notesMap, actions, onColsComputed, thumbnails, ogImages, closingTabIds, onContextMenuOpen,
+  notesMap, actions, onColsComputed, thumbnails, ogImages, closingTabIds, onContextMenuOpen, onEditGroup,
 }: TabGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerSize, setContainerSize] = useState({ w: 0, h: 0 });
   const drag = useDragContext();
   const [dropGroupId, setDropGroupId] = useState<number | null>(null);
+  const [hoverGroupId, setHoverGroupId] = useState<number | null>(null);
 
   // --- Pointer-based drag-to-group ---
   // HTML5 drag-and-drop is unreliable inside this shadow-DOM overlay (the drag
@@ -543,6 +545,8 @@ export function TabGrid({
                   {/* Colored header bar - full width, solid group color, drop target */}
                   {seg.isFirstRow && (
                     <div
+                      onMouseEnter={() => setHoverGroupId(seg.groupId!)}
+                      onMouseLeave={() => setHoverGroupId((prev) => (prev === seg.groupId ? null : prev))}
                       onDragOver={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -559,6 +563,7 @@ export function TabGrid({
                         }
                       }}
                       style={{
+                        position: 'relative',
                         background: color,
                         height: FOLDER_TAB_H,
                         display: 'flex',
@@ -571,7 +576,7 @@ export function TabGrid({
                         textTransform: 'uppercase',
                         whiteSpace: 'nowrap',
                         paddingLeft: 12,
-                        paddingRight: 12,
+                        paddingRight: onEditGroup ? 26 : 12,
                         transition: 'box-shadow 200ms ease, filter 200ms ease, transform 200ms ease',
                         boxShadow: dropGroupId === seg.groupId ? `0 0 20px ${color}99, 0 0 40px ${color}44` : 'none',
                         filter: dropGroupId === seg.groupId ? 'brightness(1.4)' : 'none',
@@ -580,6 +585,42 @@ export function TabGrid({
                       }}
                     >
                       {seg.title || 'Group'}
+                      {onEditGroup && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onEditGroup({
+                              groupId: seg.groupId!,
+                              title: seg.title || '',
+                              color: seg.cards[0]?.tab.groupColor || 'grey',
+                            });
+                          }}
+                          title="Rename or recolor group"
+                          style={{
+                            position: 'absolute',
+                            right: 5,
+                            top: '50%',
+                            transform: 'translateY(-50%)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            width: 16,
+                            height: 16,
+                            padding: 0,
+                            border: 'none',
+                            outline: 'none',
+                            cursor: 'pointer',
+                            background: 'transparent',
+                            color: '#000000',
+                            opacity: hoverGroupId === seg.groupId ? 1 : 0.85,
+                            transition: 'opacity 150ms ease',
+                          }}
+                        >
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+                          </svg>
+                        </button>
+                      )}
                     </div>
                   )}
 

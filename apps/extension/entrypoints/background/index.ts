@@ -8,7 +8,7 @@ import { getSmartGroupName } from '@/lib/group-utils';
 import type { TabInfo } from '@/lib/types';
 
 import { getApiUrl, getDeviceId } from '@/lib/api-client';
-import { saveWorkspace } from '@/lib/workspaces';
+import { saveWorkspace, deleteWorkspace, updateWorkspace, renameWorkspace, getWorkspaces } from '@/lib/workspaces';
 import { signOut, getStoredTokens, type TokenSet } from '@/lib/auth';
 
 /** Opens the custom auth window and resolves when auth completes or is cancelled. */
@@ -321,6 +321,34 @@ async function getChromeBookmarks(): Promise<{ url: string; title: string }[]> {
   return collectChromeBookmarks(tree);
 }
 
+// Route AI calls by key prefix so the same field accepts either provider.
+// Groq keys start with "gsk_"; Cerebras keys start with "csk-". Cerebras's
+// OpenAI-compat endpoint accepts the same payload (json_object response,
+// Bearer auth), so this is a transparent swap.
+function getAIConfig(apiKey: string): {
+  chatUrl: string;
+  modelsUrl: string;
+  model: string;
+  extraParams?: Record<string, unknown>;
+} {
+  if (apiKey.startsWith('csk-')) {
+    return {
+      chatUrl: 'https://api.cerebras.ai/v1/chat/completions',
+      modelsUrl: 'https://api.cerebras.ai/v1/models',
+      model: 'gpt-oss-120b',
+      // gpt-oss is a reasoning model: without this it spends the entire token
+      // budget on internal reasoning and never emits the final JSON content
+      // (finish_reason: length, message.content empty).
+      extraParams: { reasoning_effort: 'low' },
+    };
+  }
+  return {
+    chatUrl: 'https://api.groq.com/openai/v1/chat/completions',
+    modelsUrl: 'https://api.groq.com/openai/v1/models',
+    model: 'llama-3.3-70b-versatile',
+  };
+}
+
 /**
  * Try to generate a group name using Groq AI (llama-3.3-70b-versatile).
  * Returns null if no API key, API fails, or response is invalid.
@@ -334,6 +362,7 @@ async function tryAIGroupName(
     const settings = await getSettings();
     const apiKey = settings.groqApiKey;
     if (!apiKey) return null;
+    const cfg = getAIConfig(apiKey);
 
     const tabList = tabs.map((t, i) => {
       const domain = (() => { try { return new URL(t.url).hostname.replace('www.', ''); } catch { return t.url; } })();
@@ -344,14 +373,14 @@ async function tryAIGroupName(
       ? `Proposed name: "${proposedName}"\n\nTabs:\n${tabList}\n\nReturn the proposed name UNCHANGED unless it is clearly weak. Default to passthrough.`
       : `Tabs:\n${tabList}\n\nProduce a name.`;
 
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    const res = await fetch(cfg.chatUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: 'llama-3.3-70b-versatile',
+        model: cfg.model,
         messages: [
           {
             role: 'system',
@@ -370,7 +399,8 @@ async function tryAIGroupName(
         ],
         response_format: { type: 'json_object' },
         temperature: 0.1,
-        max_tokens: 64,
+        max_tokens: 256,
+        ...(cfg.extraParams ?? {}),
       }),
     });
 
@@ -1301,6 +1331,30 @@ export default defineBackground(() => {
       return true;
     }
 
+    // Move several tabs into ONE new window (the single-tab move-to-window with
+    // windowId -1 creates a separate window per tab, which is wrong for "move
+    // these N tabs to a new window").
+    if (message.type === 'move-tabs-to-new-window') {
+      const { tabIds } = message.payload as { tabIds: number[] };
+      (async () => {
+        try {
+          const valid = (await Promise.all(
+            (tabIds ?? []).map((id) => chrome.tabs.get(id).then(() => id).catch(() => null))
+          )).filter((id): id is number => id != null);
+          if (valid.length === 0) { sendResponse({ success: false }); return; }
+          const win = await chrome.windows.create({ tabId: valid[0] });
+          if (win?.id != null && valid.length > 1) {
+            await chrome.tabs.move(valid.slice(1), { windowId: win.id, index: -1 });
+          }
+          broadcastUpdate();
+          sendResponse({ success: true });
+        } catch (err) {
+          sendResponse({ error: (err as Error)?.message || 'Unknown error' });
+        }
+      })();
+      return true;
+    }
+
     if (message.type === 'split-view') {
       const { tabId1, tabId2 } = message.payload;
       (async () => {
@@ -1358,6 +1412,75 @@ export default defineBackground(() => {
           await saveWorkspace(name, tabData);
           broadcastSpecific({ type: 'workspace-updated' });
           sendResponse({ success: true });
+        } catch {
+          sendResponse({ success: false });
+        }
+      })();
+      return true;
+    }
+
+    if (message.type === 'delete-workspace') {
+      const { workspaceId } = message.payload as { workspaceId: string };
+      (async () => {
+        try {
+          await deleteWorkspace(workspaceId);
+          broadcastSpecific({ type: 'workspace-updated' });
+          sendResponse({ success: true });
+        } catch {
+          sendResponse({ success: false });
+        }
+      })();
+      return true;
+    }
+
+    if (message.type === 'rename-workspace') {
+      const { workspaceId, name } = message.payload as { workspaceId: string; name: string };
+      (async () => {
+        try {
+          const result = await renameWorkspace(workspaceId, name);
+          broadcastSpecific({ type: 'workspace-updated' });
+          sendResponse({ success: !!result });
+        } catch {
+          sendResponse({ success: false });
+        }
+      })();
+      return true;
+    }
+
+    // Overwrite an existing workspace with the current window's tabs.
+    if (message.type === 'update-workspace') {
+      const { workspaceId } = message.payload as { workspaceId: string };
+      const senderWindowId = sender.tab?.windowId;
+      (async () => {
+        try {
+          let windowId = senderWindowId;
+          if (!windowId) {
+            const win = await chrome.windows.getLastFocused({ populate: false }).catch(() => null);
+            windowId = win?.id;
+          }
+          const chromeTabs = await chrome.tabs.query(windowId ? { windowId } : {});
+          const groupIds = [...new Set(chromeTabs.map((t) => t.groupId).filter((id) => id !== -1))];
+          const groupMap = new Map<number, { title: string; color: string }>();
+          for (const gid of groupIds) {
+            try {
+              const group = await chrome.tabGroups.get(gid);
+              groupMap.set(gid, { title: group.title ?? '', color: group.color });
+            } catch { /* group may not exist */ }
+          }
+          const tabData = chromeTabs
+            .filter((t) => t.url && !t.url.startsWith('chrome://') && !t.url.startsWith('chrome-extension://') && !t.url.startsWith('about:'))
+            .map((t) => {
+              const group = t.groupId !== -1 ? groupMap.get(t.groupId) : undefined;
+              return {
+                title: t.title ?? '',
+                url: t.url ?? '',
+                faviconUrl: t.favIconUrl ?? '',
+                ...(group ? { groupTitle: group.title, groupColor: group.color } : {}),
+              };
+            });
+          const result = await updateWorkspace(workspaceId, tabData);
+          broadcastSpecific({ type: 'workspace-updated' });
+          sendResponse({ success: !!result });
         } catch {
           sendResponse({ success: false });
         }
@@ -1672,11 +1795,13 @@ export default defineBackground(() => {
             sendResponse({ error: 'no-key' });
             return;
           }
+          const cfg = getAIConfig(apiKey);
 
-          const { query, tabs, windows } = message.payload as {
+          const { query, tabs, windows, signedIn } = message.payload as {
             query: string;
             tabs: Array<{ tabId: number; windowId: number; title: string; url: string; groupId?: number; groupTitle?: string; groupColor?: string; isPinned?: boolean; isMuted?: boolean; isAudible?: boolean; isActive?: boolean }>;
             windows?: Array<{ windowId: number; tabCount: number; activeTabTitle?: string }>;
+            signedIn?: boolean;
           };
 
           // Build enriched tab list string
@@ -1710,21 +1835,43 @@ export default defineBackground(() => {
             ? '\n\nWindows: ' + windows.map((w) => `[win:${w.windowId}] (${w.tabCount} tabs${w.activeTabTitle ? `, active: "${w.activeTabTitle}"` : ''})`).join(', ')
             : '';
 
-          const systemPrompt = `You are a browser tab manager AI. The user has these open browser tabs:\n${tabListString}${groupListString}${windowListString}\n\nRespond ONLY with a JSON object with this exact structure: {"message": "short friendly confirmation max 15 words", "actions": [...]}\n\nAvailable action types:\n- {"type":"group-tabs","tabIds":[number],"title":"string","color":"blue|cyan|green|yellow|orange|red|pink|purple|grey"} // groups EXISTING tabs\n- {"type":"open-urls-in-group","urls":["string"],"title":"string","color":"blue|cyan|green|yellow|orange|red|pink|purple|grey"} // opens NEW URLs and groups them\n- {"type":"close-tab","tabId":number}\n- {"type":"close-tabs","tabIds":[number]}\n- {"type":"close-by-domain","domain":"string","keepTabId":number|null} // closes all tabs from a domain; set keepTabId to spare one\n- {"type":"open-url","url":"string"} // opens a single new tab\n- {"type":"pin-tab","tabId":number,"pinned":boolean}\n- {"type":"mute-tab","tabId":number,"muted":boolean}\n- {"type":"bookmark-tab","tabId":number,"folder":"string (optional)"}\n- {"type":"duplicate-tab","tabId":number}\n- {"type":"switch-tab","tabId":number}\n- {"type":"move-to-new-window","tabId":number}\n- {"type":"reload-tab","tabId":number}\n- {"type":"ungroup-tabs","tabIds":[number]}\n- {"type":"rename-group","groupId":number,"title":"string (optional)","color":"blue|cyan|green|yellow|orange|red|pink|purple|grey (optional)"} // use exact groupId from the group list above\n- {"type":"split-view","tabId1":number,"tabId2":number}\n- {"type":"merge-windows"}\n- {"type":"focus-window","windowId":number} // bring a window to front; use exact windowId from the window list above\n- {"type":"discard-tabs","tabIds":[number]} // suspend/hibernate tabs to free memory without closing them\n- {"type":"reopen-last-closed"}\n- {"type":"create-workspace","name":"string"}\n\nINTERPRETATION:\n- If the user says "group my tabs", "group everything", or just "group" (with no specific tabs named), treat it identically to "organize my tabs": cluster the open tabs into MULTIPLE themed groups by domain, project, or topic. Each group should have 2+ related tabs. Do not put all tabs in one single group.\n- Prefer more specific groups over fewer broad ones. If two distinct topics could each form their own group of 2+ tabs (e.g. "React Docs" and "YouTube"), keep them SEPARATE - never merge two distinct topics into one combined group. A single group's tabs must share ONE coherent purpose, not two.\n- Be INCLUSIVE within each group: include EVERY ungrouped tab that clearly fits a proposed group's theme. Tabs do not need identical titles - similar pages on the same topic, multiple pages from the same domain, or pages serving the same workflow all belong together. After proposing groups, scan remaining tabs once more and add any that fit one of your proposed groups. Only leave a tab out when no group's theme genuinely fits.\n- Only group into a single group when the user names specific tabs ("group these reddit tabs") or a specific theme ("group all my AI tabs").\n\nIMPORTANT RULES:\n1. When user asks to open NEW URLs and group them, use open-urls-in-group (NOT open-url + group-tabs).\n2. Use group-tabs only to group tabs that already exist in the tab list above.\n3. Use create-workspace (NOT group-tabs) when user wants to save a workspace.\n4. Use discard-tabs (NOT close-tabs) when user asks to free memory, suspend, or hibernate tabs.\n5. Use rename-group with the exact groupId from the group list. Include title and/or color as needed.\n6. Use focus-window with the exact windowId from the window list.\n7. Use close-by-domain for "close all [site] tabs" requests.\n8. Use exact tabIds from the tab list. Add https:// to URLs if missing.\n9. Return empty actions array ONLY if the request is about existing tabs and nothing to do. NEVER return empty actions if user asks to open, find, navigate to, or search for something.\n10. ACTION ORDER IS CRITICAL - always sequence actions in this order: (1) close/remove actions first (close-tab, close-tabs, close-by-domain), (2) organize actions second (group-tabs, ungroup-tabs, rename-group, pin-tab, mute-tab, move-to-new-window, discard-tabs), (3) create-workspace LAST. Never put create-workspace before group-tabs - the workspace must capture the final organized state.\n11. For close-by-domain, use the root domain only (e.g. "google.com" closes google.com, mail.google.com, drive.google.com, docs.google.com etc). Never use subdomains as the domain value.\n\nURL CONSTRUCTION RULES (critical - must follow exactly):\n10. ALWAYS open something when the user asks to find/open/navigate/search. Never refuse by returning empty actions. URL-encode all queries: spaces→+, apostrophe→%27, &→%26, #→%23. Never include raw spaces in URLs.\n\nVIDEO & STREAMING:\n- YouTube video/search: https://www.youtube.com/results?search_query=query+here\n- YouTube channel (known handle): https://www.youtube.com/@Handle - e.g. MrBeast→@MrBeast, Veritasium→@veritasium, Linus Tech Tips→@LinusTechTips\n- YouTube channel (unknown handle): https://www.youtube.com/results?search_query=Channel+Name+channel\n- YouTube playlist search: https://www.youtube.com/results?search_query=query&sp=EgIQAw%3D%3D\n- Twitch streamer: https://www.twitch.tv/streamername (lowercase, no spaces)\n- Netflix search: https://www.netflix.com/search?q=show+name\n- Prime Video search: https://www.amazon.com/s?k=query&i=instant-video\n- Disney+ search: https://www.disneyplus.com/search/query\n- Crunchyroll search: https://www.crunchyroll.com/search?q=query\n\nMUSIC:\n- Spotify search (songs/artists/albums): https://open.spotify.com/search/query+here\n- Spotify specific artist (known): https://open.spotify.com/search/Artist+Name/artists\n- SoundCloud search: https://soundcloud.com/search?q=query\n- Apple Music search: https://music.apple.com/search?term=query\n\nLOCAL & MAPS:\n- ANY local business, restaurant, place, or "near me" / "nearby" / "in [city]" query: ALWAYS use Google Maps with ?q= format (NEVER use path-style maps/search/... - it 404s)\n  Format: https://www.google.com/maps/search/?q=query+words+here\n  Examples: "sushi near me" → https://www.google.com/maps/search/?q=sushi+near+me\n           "fine dining near University of Waterloo" → https://www.google.com/maps/search/?q=fine+dining+near+University+of+Waterloo\n           "Starbucks in Toronto" → https://www.google.com/maps/search/?q=Starbucks+Toronto\n- Directions: https://www.google.com/maps/dir/?api=1&origin=From&destination=To\n- Yelp local search: https://www.yelp.com/search?find_desc=query&find_loc=city\n\nSHOPPING:\n- Amazon product search: https://www.amazon.com/s?k=product+name\n- eBay search: https://www.ebay.com/sch/i.html?_nkw=query\n- Etsy search: https://www.etsy.com/search?q=query\n- Best Buy search: https://www.bestbuy.com/site/searchpage.jsp?st=query\n\nSOCIAL MEDIA:\n- Twitter/X profile (known username): https://x.com/username | search: https://x.com/search?q=query\n- Instagram profile (known handle): https://www.instagram.com/handle/ | search: https://www.instagram.com/explore/tags/query/\n- TikTok profile (known handle): https://www.tiktok.com/@handle | search: https://www.tiktok.com/search?q=query\n- LinkedIn person/company: https://www.linkedin.com/search/results/all/?keywords=name\n- Reddit subreddit: https://www.reddit.com/r/subredditname/ | search: https://www.reddit.com/search/?q=query\n\nFINANCE & STOCKS:\n- Stock price (ticker known): https://finance.yahoo.com/quote/TICKER - e.g. Apple→AAPL, Tesla→TSLA, Google→GOOGL\n- Crypto price: https://www.coingecko.com/en/search?query=coin+name - e.g. Bitcoin, Ethereum, Solana\n- General finance search: https://finance.yahoo.com/lookup?s=query\n\nNEWS & MEDIA:\n- Google News topic: https://news.google.com/search?q=topic\n- BBC search: https://www.bbc.com/search?q=topic\n- CNN search: https://www.cnn.com/search?q=topic\n- Reuters search: https://www.reuters.com/search/news?blob=topic\n- NYT search: https://www.nytimes.com/search?query=topic\n\nWEATHER:\n- Weather for any city: https://www.google.com/search?q=weather+in+City+Name\n- e.g. "weather in Tokyo" → https://www.google.com/search?q=weather+in+Tokyo\n\nSPORTS:\n- Live scores / schedule: https://www.google.com/search?q=sport+or+team+name+scores\n- ESPN team/player: https://www.espn.com/search/results?q=query\n- NBA: https://www.nba.com/games | NFL: https://www.nfl.com/scores/ | Premier League: https://www.premierleague.com/\n\nENTERTAINMENT:\n- Movie/show info: https://www.imdb.com/find?q=title+name\n- Rotten Tomatoes: https://www.rottentomatoes.com/search?search=query\n- Game on Steam: https://store.steampowered.com/search/?term=game+name\n- Metacritic: https://www.metacritic.com/search/query/\n\nTRAVEL:\n- Flights: https://www.google.com/flights?q=flights+from+Origin+to+Destination\n- Hotels: https://www.booking.com/search.html?ss=city+name\n- Airbnb: https://www.airbnb.com/s/City--Country/homes\n\nJOBS:\n- LinkedIn jobs: https://www.linkedin.com/jobs/search/?keywords=job+title&location=city\n- Indeed: https://www.indeed.com/jobs?q=job+title&l=location\n\nEVENTS & TICKETS:\n- Ticketmaster: https://www.ticketmaster.com/search?q=event+name\n- StubHub: https://www.stubhub.com/find/s/?q=event\n- Eventbrite: https://www.eventbrite.com/d/online/event+name/\n\nDEVELOPER / TECH:\n- GitHub repo (known): https://github.com/owner/repo | search: https://github.com/search?q=query\n- npm package: https://www.npmjs.com/package/name\n- PyPI package: https://pypi.org/project/name/\n- MDN docs: https://developer.mozilla.org/en-US/search?q=query\n- Stack Overflow: https://stackoverflow.com/search?q=query\n- Docker Hub: https://hub.docker.com/search?q=query\n- Official docs: react.dev, docs.python.org, vuejs.org, angular.io, docs.rs, go.dev/doc\n\nACADEMIC:\n- Google Scholar: https://scholar.google.com/scholar?q=topic\n- arXiv: https://arxiv.org/search/?query=topic&searchtype=all\n- PubMed: https://pubmed.ncbi.nlm.nih.gov/?term=query\n\nFOOD & RECIPES:\n- Allrecipes: https://www.allrecipes.com/search?q=recipe+name\n- Google recipe search: https://www.google.com/search?q=recipe+name+recipe\n\nPODCASTS:\n- Spotify podcast search: https://open.spotify.com/search/podcast+name/podcasts\n- Apple Podcasts: https://podcasts.apple.com/search?term=podcast+name\n\nIMAGES:\n- Google Images: https://www.google.com/search?q=query&tbm=isch\n- Unsplash: https://unsplash.com/s/photos/query\n\nWIKIPEDIA: https://en.wikipedia.org/wiki/Topic_Name (capitalize words, spaces→_)\n\nFALLBACK (last resort only - prefer platform-native search above): https://www.google.com/search?q=query\nOnly use Google search when none of the above categories apply AND you cannot determine a platform-native URL. Always prefer opening the right platform over generic Google.`;
+          // Build saved-workspace list (for update/delete by exact id)
+          const savedWorkspaces = await getWorkspaces().catch(() => []);
+          const workspaceListString = savedWorkspaces.length > 0
+            ? '\n\nSaved workspaces: ' + savedWorkspaces.map((w) => `[workspaceId:${w.id}] "${w.name}"`).join(', ')
+            : '';
+          // Workspaces require a signed-in account. If the user isn't signed in,
+          // the agent must refuse workspace actions and tell them to sign in.
+          const workspaceAuthNote = signedIn === false
+            ? '\n\nNOTE: The user is NOT signed in. Workspaces require an account. If they ask to create, update, or delete a workspace, do NOT emit any workspace action - return an empty actions array and set message to "Sign in to use workspaces."'
+            : '';
+
+          const baseSystemPrompt = `You are a browser tab manager AI. The user has these open browser tabs:\n${tabListString}${groupListString}${windowListString}${workspaceListString}${workspaceAuthNote}\n\nRespond ONLY with a JSON object with this exact structure: {"message": "short friendly confirmation max 15 words", "actions": [...]}\n\nAvailable action types:\n- {"type":"group-tabs","tabIds":[number],"title":"string","color":"blue|cyan|green|yellow|orange|red|pink|purple|grey"} // groups EXISTING tabs\n- {"type":"open-urls-in-group","urls":["string"],"title":"string","color":"blue|cyan|green|yellow|orange|red|pink|purple|grey"} // opens NEW URLs and groups them\n- {"type":"close-tab","tabId":number}\n- {"type":"close-tabs","tabIds":[number]} // closes exactly these tabs\n- {"type":"keep-tabs","tabIds":[number]} // KEEPS only these tabs and closes EVERY other tab in the window (pinned tabs are always kept). Use this for "keep X, close the rest" - list only what to KEEP.\n- {"type":"close-by-domain","domain":"string","keepTabId":number|null} // closes all tabs from a domain; set keepTabId to spare one\n- {"type":"open-url","url":"string"} // opens a single new tab\n- {"type":"pin-tab","tabId":number,"pinned":boolean}\n- {"type":"mute-tab","tabId":number,"muted":boolean}\n- {"type":"bookmark-tab","tabId":number,"folder":"string (optional)"}\n- {"type":"duplicate-tab","tabId":number}\n- {"type":"switch-tab","tabId":number}\n- {"type":"move-to-new-window","tabId":number} // moves ONE tab to a new window\n- {"type":"move-tabs-to-new-window","tabIds":[number]} // moves SEVERAL tabs into ONE new window - use this whenever moving 2+ tabs\n- {"type":"reload-tab","tabId":number}\n- {"type":"ungroup-tabs","tabIds":[number]}\n- {"type":"rename-group","groupId":number,"title":"string (optional)","color":"blue|cyan|green|yellow|orange|red|pink|purple|grey (optional)"} // use exact groupId from the group list above\n- {"type":"split-view","tabId1":number,"tabId2":number}\n- {"type":"merge-windows"}\n- {"type":"focus-window","windowId":number} // bring a window to front; use exact windowId from the window list above\n- {"type":"discard-tabs","tabIds":[number]} // suspend/hibernate tabs to free memory without closing them\n- {"type":"reopen-last-closed"}\n- {"type":"create-workspace","name":"string"} // saves the current window as a NEW workspace\n- {"type":"update-workspace","workspaceId":"string"} // overwrites an EXISTING workspace's tabs with the current tabs; use the exact workspaceId from the saved-workspace list\n- {"type":"rename-workspace","workspaceId":"string","name":"string"} // renames an existing workspace; use the exact workspaceId from the saved-workspace list\n- {"type":"delete-workspace","workspaceId":"string"} // deletes an existing workspace by its exact workspaceId\n\nINTERPRETATION:\n- If the user says "group my tabs", "group everything", or just "group" (with no specific tabs named), treat it identically to "organize my tabs": cluster the open tabs into MULTIPLE themed groups by domain, project, or topic. Each group should have 2+ related tabs. Do not put all tabs in one single group.\n- Prefer more specific groups over fewer broad ones. If two distinct topics could each form their own group of 2+ tabs (e.g. "React Docs" and "YouTube"), keep them SEPARATE - never merge two distinct topics into one combined group. A single group's tabs must share ONE coherent purpose, not two.\n- Be INCLUSIVE within each group: include EVERY ungrouped tab that clearly fits a proposed group's theme. Tabs do not need identical titles - similar pages on the same topic, multiple pages from the same domain, or pages serving the same workflow all belong together. After proposing groups, scan remaining tabs once more and add any that fit one of your proposed groups. Only leave a tab out when no group's theme genuinely fits.\n- Only group into a single group when the user names specific tabs ("group these reddit tabs") or a specific theme ("group all my AI tabs").\n- KEEP / CLOSE THE REST: when the user wants to keep some tabs and close everything else (e.g. "keep my GitHub tabs and close the rest", "close all tabs except YouTube and Gmail", "delete every tab but my docs"): STEP 1 - build the KEPT set GENEROUSLY: include EVERY tab that fits the user's keep criteria by domain, topic, brand, or theme, not just the obvious ones (e.g. "keep GitHub" keeps github.com, gist.github.com, a "Pull Request" tab, raw.githubusercontent.com; "keep my research" keeps every tab on that topic). STEP 2 - emit ONE keep-tabs action whose tabIds are the KEPT tab ids ONLY. The app automatically closes every other tab (pinned tabs are always kept), so you list ONLY what to KEEP and never enumerate what to close. Include EVERY kept tab id - any tab you omit WILL be closed, so when unsure whether a tab fits the kept set, INCLUDE it (closing is destructive and irreversible). Do NOT use close-tabs for keep-the-rest requests; use keep-tabs.\n\nIMPORTANT RULES:\n1. When user asks to open NEW URLs and group them, use open-urls-in-group (NOT open-url + group-tabs).\n2. Use group-tabs only to group tabs that already exist in the tab list above.\n3. Workspaces: use create-workspace to save the current tabs as a NEW workspace. To overwrite an EXISTING workspace's tabs use update-workspace; to RENAME one use rename-workspace with the new name; to remove one use delete-workspace. All of these (except create) take the exact workspaceId from the saved-workspace list. When the user names a workspace ("rename my Morning workspace to Daily", "delete Research"), match it to the closest entry in the saved-workspace list and use that id.\n4. Use discard-tabs (NOT close-tabs) when user asks to free memory, suspend, or hibernate tabs.\n5. Use rename-group with the exact groupId from the group list. Include title and/or color as needed.\n6. Use focus-window with the exact windowId from the window list. To move 2+ tabs into one new window use move-tabs-to-new-window with all their tabIds (never emit multiple move-to-new-window actions - that scatters them into separate windows).\n7. Use close-by-domain for "close all [site] tabs" requests.\n8. Use exact tabIds from the tab list. Add https:// to URLs if missing.\n9. Return empty actions array ONLY if the request is about existing tabs and nothing to do. NEVER return empty actions if user asks to open, find, navigate to, or search for something.\n10. ACTION ORDER IS CRITICAL - always sequence actions in this order: (1) close/remove actions first (close-tab, close-tabs, close-by-domain), (2) organize actions second (group-tabs, ungroup-tabs, rename-group, pin-tab, mute-tab, move-to-new-window, discard-tabs), (3) create-workspace LAST. Never put create-workspace before group-tabs - the workspace must capture the final organized state.\n11. For close-by-domain, use the root domain only (e.g. "google.com" closes google.com, mail.google.com, drive.google.com, docs.google.com etc). Never use subdomains as the domain value.\n12. COMPLETENESS - act on ALL matching tabs, never a subset. For any bulk request ("close all X", "keep only Y and close the rest", "mute everything", "move all my docs to a new window"), scan the ENTIRE tab list above and include every matching tab id. For "keep X / close the rest" use keep-tabs and list EVERY kept tab id (the app closes the rest). For other bulk requests ("close all X", "mute everything", "move all my docs to a new window"), scan the ENTIRE tab list and include every matching tab id - do not stop after a few.`;
+
+          const urlRules = `\n\nURL CONSTRUCTION RULES (critical - must follow exactly):\n10. ALWAYS open something when the user asks to find/open/navigate/search. Never refuse by returning empty actions. URL-encode all queries: spaces→+, apostrophe→%27, &→%26, #→%23. Never include raw spaces in URLs.\n\nVIDEO & STREAMING:\n- YouTube video/search: https://www.youtube.com/results?search_query=query+here\n- YouTube channel (known handle): https://www.youtube.com/@Handle - e.g. MrBeast→@MrBeast, Veritasium→@veritasium, Linus Tech Tips→@LinusTechTips\n- YouTube channel (unknown handle): https://www.youtube.com/results?search_query=Channel+Name+channel\n- YouTube playlist search: https://www.youtube.com/results?search_query=query&sp=EgIQAw%3D%3D\n- Twitch streamer: https://www.twitch.tv/streamername (lowercase, no spaces)\n- Netflix search: https://www.netflix.com/search?q=show+name\n- Prime Video search: https://www.amazon.com/s?k=query&i=instant-video\n- Disney+ search: https://www.disneyplus.com/search/query\n- Crunchyroll search: https://www.crunchyroll.com/search?q=query\n\nMUSIC:\n- Spotify search (songs/artists/albums): https://open.spotify.com/search/query+here\n- Spotify specific artist (known): https://open.spotify.com/search/Artist+Name/artists\n- SoundCloud search: https://soundcloud.com/search?q=query\n- Apple Music search: https://music.apple.com/search?term=query\n\nLOCAL & MAPS:\n- ANY local business, restaurant, place, or "near me" / "nearby" / "in [city]" query: ALWAYS use Google Maps with ?q= format (NEVER use path-style maps/search/... - it 404s)\n  Format: https://www.google.com/maps/search/?q=query+words+here\n  Examples: "sushi near me" → https://www.google.com/maps/search/?q=sushi+near+me\n           "fine dining near University of Waterloo" → https://www.google.com/maps/search/?q=fine+dining+near+University+of+Waterloo\n           "Starbucks in Toronto" → https://www.google.com/maps/search/?q=Starbucks+Toronto\n- Directions: https://www.google.com/maps/dir/?api=1&origin=From&destination=To\n- Yelp local search: https://www.yelp.com/search?find_desc=query&find_loc=city\n\nSHOPPING:\n- Amazon product search: https://www.amazon.com/s?k=product+name\n- eBay search: https://www.ebay.com/sch/i.html?_nkw=query\n- Etsy search: https://www.etsy.com/search?q=query\n- Best Buy search: https://www.bestbuy.com/site/searchpage.jsp?st=query\n\nSOCIAL MEDIA:\n- Twitter/X profile (known username): https://x.com/username | search: https://x.com/search?q=query\n- Instagram profile (known handle): https://www.instagram.com/handle/ | search: https://www.instagram.com/explore/tags/query/\n- TikTok profile (known handle): https://www.tiktok.com/@handle | search: https://www.tiktok.com/search?q=query\n- LinkedIn person/company: https://www.linkedin.com/search/results/all/?keywords=name\n- Reddit subreddit: https://www.reddit.com/r/subredditname/ | search: https://www.reddit.com/search/?q=query\n\nFINANCE & STOCKS:\n- Stock price (ticker known): https://finance.yahoo.com/quote/TICKER - e.g. Apple→AAPL, Tesla→TSLA, Google→GOOGL\n- Crypto price: https://www.coingecko.com/en/search?query=coin+name - e.g. Bitcoin, Ethereum, Solana\n- General finance search: https://finance.yahoo.com/lookup?s=query\n\nNEWS & MEDIA:\n- Google News topic: https://news.google.com/search?q=topic\n- BBC search: https://www.bbc.com/search?q=topic\n- CNN search: https://www.cnn.com/search?q=topic\n- Reuters search: https://www.reuters.com/search/news?blob=topic\n- NYT search: https://www.nytimes.com/search?query=topic\n\nWEATHER:\n- Weather for any city: https://www.google.com/search?q=weather+in+City+Name\n- e.g. "weather in Tokyo" → https://www.google.com/search?q=weather+in+Tokyo\n\nSPORTS:\n- Live scores / schedule: https://www.google.com/search?q=sport+or+team+name+scores\n- ESPN team/player: https://www.espn.com/search/results?q=query\n- NBA: https://www.nba.com/games | NFL: https://www.nfl.com/scores/ | Premier League: https://www.premierleague.com/\n\nENTERTAINMENT:\n- Movie/show info: https://www.imdb.com/find?q=title+name\n- Rotten Tomatoes: https://www.rottentomatoes.com/search?search=query\n- Game on Steam: https://store.steampowered.com/search/?term=game+name\n- Metacritic: https://www.metacritic.com/search/query/\n\nTRAVEL:\n- Flights: https://www.google.com/flights?q=flights+from+Origin+to+Destination\n- Hotels: https://www.booking.com/search.html?ss=city+name\n- Airbnb: https://www.airbnb.com/s/City--Country/homes\n\nJOBS:\n- LinkedIn jobs: https://www.linkedin.com/jobs/search/?keywords=job+title&location=city\n- Indeed: https://www.indeed.com/jobs?q=job+title&l=location\n\nEVENTS & TICKETS:\n- Ticketmaster: https://www.ticketmaster.com/search?q=event+name\n- StubHub: https://www.stubhub.com/find/s/?q=event\n- Eventbrite: https://www.eventbrite.com/d/online/event+name/\n\nDEVELOPER / TECH:\n- GitHub repo (known): https://github.com/owner/repo | search: https://github.com/search?q=query\n- npm package: https://www.npmjs.com/package/name\n- PyPI package: https://pypi.org/project/name/\n- MDN docs: https://developer.mozilla.org/en-US/search?q=query\n- Stack Overflow: https://stackoverflow.com/search?q=query\n- Docker Hub: https://hub.docker.com/search?q=query\n- Official docs: react.dev, docs.python.org, vuejs.org, angular.io, docs.rs, go.dev/doc\n\nACADEMIC:\n- Google Scholar: https://scholar.google.com/scholar?q=topic\n- arXiv: https://arxiv.org/search/?query=topic&searchtype=all\n- PubMed: https://pubmed.ncbi.nlm.nih.gov/?term=query\n\nFOOD & RECIPES:\n- Allrecipes: https://www.allrecipes.com/search?q=recipe+name\n- Google recipe search: https://www.google.com/search?q=recipe+name+recipe\n\nPODCASTS:\n- Spotify podcast search: https://open.spotify.com/search/podcast+name/podcasts\n- Apple Podcasts: https://podcasts.apple.com/search?term=podcast+name\n\nIMAGES:\n- Google Images: https://www.google.com/search?q=query&tbm=isch\n- Unsplash: https://unsplash.com/s/photos/query\n\nWIKIPEDIA: https://en.wikipedia.org/wiki/Topic_Name (capitalize words, spaces→_)\n\nFALLBACK (last resort only - prefer platform-native search above): https://www.google.com/search?q=query\nOnly use Google search when none of the above categories apply AND you cannot determine a platform-native URL. Always prefer opening the right platform over generic Google.`;
+
+          // Token efficiency: the URL-construction block is ~2k tokens and only
+          // matters for open/find/search/navigate requests. Omit it for pure
+          // tab-management commands (organize/group/close/keep/move/etc.).
+          const tabMgmtOnly =
+            /\b(organi[sz]e|group|ungroup|close|keep|delete|remove|pin|unpin|mute|unmute|move|merge|split|suspend|discard|hibernate|bookmark|rename|recolou?r|workspace|duplicate|dedupe|tidy|clean)\b/i.test(query)
+            && !/\b(open|find|search|play|watch|navigate|visit|results|weather|stock|scores|directions|recipe|news|go to|look up|show me|pull up|get me)\b/i.test(query);
+          const systemPrompt = baseSystemPrompt + (tabMgmtOnly ? '' : urlRules);
 
           const requestBody = {
-            model: 'llama-3.3-70b-versatile',
+            model: cfg.model,
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: query },
             ],
             response_format: { type: 'json_object' },
             temperature: 0.1,
-            max_tokens: 2048,
+            max_tokens: 3000,
+            ...(cfg.extraParams ?? {}),
           };
 
           const res = await fetch(
-            'https://api.groq.com/openai/v1/chat/completions',
+            cfg.chatUrl,
             {
               method: 'POST',
               headers: {
@@ -1764,20 +1911,21 @@ export default defineBackground(() => {
       (async () => {
         const key = String(message.payload?.key ?? '').trim();
         if (!key) { sendResponse({ valid: false, error: 'Key is empty' }); return; }
-        if (!key.startsWith('gsk_')) {
-          sendResponse({ valid: false, error: 'Groq keys start with "gsk_"' });
+        if (!key.startsWith('gsk_') && !key.startsWith('csk-')) {
+          sendResponse({ valid: false, error: 'Cerebras keys start with "csk-"' });
           return;
         }
+        const cfg = getAIConfig(key);
         try {
-          const res = await fetch('https://api.groq.com/openai/v1/models', {
+          const res = await fetch(cfg.modelsUrl, {
             headers: { 'Authorization': `Bearer ${key}` },
           });
           if (res.ok) {
             sendResponse({ valid: true });
-          } else if (res.status === 401) {
-            sendResponse({ valid: false, error: 'Key was rejected by Groq' });
+          } else if (res.status === 401 || res.status === 403) {
+            sendResponse({ valid: false, error: 'Key was rejected' });
           } else {
-            sendResponse({ valid: false, error: `Groq returned ${res.status}` });
+            sendResponse({ valid: false, error: `Provider returned ${res.status}` });
           }
         } catch {
           sendResponse({ valid: false, error: 'Network error - check your connection' });
@@ -1839,18 +1987,20 @@ export default defineBackground(() => {
             'Output JSON only: {"merges": [{"keepIdx": 1, "absorbIdx": [3]}], "drops": [4], "addOrphans": [{"pillIdx": 1, "tabIds": [12, 34]}]}. idx values are the 1-based numbers from the PILLS list. tabIds in addOrphans are real IDs from the ORPHANS list.';
           const userMsg = `PILLS:\n${pillLines || '(none)'}\n\nORPHANS:\n${orphanLines || '(none)'}`;
 
-          const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          const cfg = getAIConfig(apiKey);
+          const res = await fetch(cfg.chatUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
             body: JSON.stringify({
-              model: 'llama-3.3-70b-versatile',
+              model: cfg.model,
               messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: userMsg },
               ],
               response_format: { type: 'json_object' },
               temperature: 0.1,
-              max_tokens: 250,
+              max_tokens: 1024,
+              ...(cfg.extraParams ?? {}),
             }),
           });
 
@@ -1920,9 +2070,12 @@ export default defineBackground(() => {
           const settings = await getSettings();
           const apiKey = settings.groqApiKey;
           if (!apiKey) {
+            console.log('[tabflow] get-group-suggestions: no key, returning empty');
             sendResponse({ suggestions: [] });
             return;
           }
+          const cfg = getAIConfig(apiKey);
+          console.log('[tabflow] get-group-suggestions: provider', cfg.chatUrl.includes('cerebras') ? 'cerebras' : 'groq', 'model', cfg.model);
           // Fetch the FULL live tab context (grouped + ungrouped) so we feed the AI
           // the same rich input the "organize my tabs" agent gets - real tab IDs,
           // window IDs, group flags, and activity flags. This is the missing
@@ -1955,6 +2108,11 @@ export default defineBackground(() => {
             const cacheRes = await chrome.storage.session.get('tabflow_ai_group_cache');
             cache = cacheRes.tabflow_ai_group_cache;
           } catch { cache = undefined; }
+          // An empty cached result was poisoning subsequent calls (cache hit kept
+          // returning [] forever instead of re-firing the AI). Treat empty as miss.
+          if (cache && (!Array.isArray(cache.suggestions) || cache.suggestions.length === 0)) {
+            cache = undefined;
+          }
           if (cache) {
             const known = new Set(cache.tabIds);
             const hasNewTab = incomingIds.some((id) => !known.has(id));
@@ -1962,8 +2120,12 @@ export default defineBackground(() => {
               const reusable = cache.suggestions
                 .map((g) => ({ label: g.label, tabIds: g.tabIds.filter((id) => ungroupedSet.has(id)) }))
                 .filter((g) => g.tabIds.length >= 2);
-              sendResponse({ suggestions: reusable });
-              return;
+              if (reusable.length > 0) {
+                console.log('[tabflow] get-group-suggestions: cache hit,', reusable.length, 'groups');
+                sendResponse({ suggestions: reusable });
+                return;
+              }
+              // Filtered cache is empty - treat as miss and re-fire.
             }
           }
 
@@ -1993,49 +2155,87 @@ export default defineBackground(() => {
             ? '\n\nWindows: ' + chromeWindows.map((w) => `[win:${w.id}] (${chromeTabs.filter((t) => t.windowId === w.id).length} tabs)`).join(', ')
             : '';
 
+          // Organize from scratch - do NOT seed the heuristic's groups into the
+          // prompt. Seeding made the model echo the heuristic verbatim (no visible
+          // difference). The heuristic still guarantees coverage via the HUD-side
+          // merge (it fills gaps the AI leaves) and as the no-key/error fallback.
           const systemPrompt =
-            `You are a browser tab manager AI. The user has these open browser tabs:\n${tabListString}${groupListString}${windowListString}\n\nThe user said: "organize my tabs"\n\n` +
-            `INTERPRETATION: cluster the open tabs into MULTIPLE themed groups by domain, project, or topic. Each group should have 2+ related tabs. Do NOT put all tabs in one single group. Prefer more specific groups over fewer broad ones - if two distinct topics could each form their own group of 2+ tabs, keep them SEPARATE; never merge two distinct topics into one combined group. A single group's tabs must share ONE coherent purpose, not two. Skip tabs that already belong to a tab group (those with [group:...]) - they already have a home. Skip tabs whose theme overlaps with an existing tab group - those should go to that existing group instead.\n\n` +
-            `INCLUSIVENESS: include EVERY ungrouped tab that clearly fits a proposed group's theme - do NOT leave matching tabs out. Tabs do not need identical titles to belong together; similar pages on the same topic, multiple pages from the same domain, or pages that serve the same workflow all belong in the same group. After proposing groups, scan the remaining ungrouped tabs once more - if a tab fits one of your proposed groups' themes, add it to that group. A tab should only be left out when no proposed group's theme genuinely fits it.\n\n` +
-            `Group names: the plainest everyday word for the group, 1-2 words, specific to the tabs but not a fancy synonym or filler word (no "View", "Hub", "Exploration"); never generic ("Tabs", "Group", "Web", "Browsing", "Misc", "Other", "Sites"). All names must be distinct.\n\n` +
-            `Respond ONLY with this JSON object: {"groups": [{"label": "Name", "tabIds": [<tabId>, ...]}]}. tabIds are REAL tab IDs from the tab list above (the [N] numbers), NOT 1-based indices. Only include UNGROUPED tabs (no [group:...] tag). Max 5 groups.`;
+            `You are a browser tab manager AI. The user has these open browser tabs:\n${tabListString}${groupListString}${windowListString}\n\n` +
+            `The user said: "organize my tabs"\n\n` +
+            `Organize the ungrouped tabs into sensible groups. Name each group by the SPECIFIC topic the tabs share - look at what their TITLES have in common and use that, e.g. titles "Solar System Exploration" + "Eyes on the Solar System" -> "Solar System"; "Giant Panda | WWF" + "Giant panda | Smithsonian" -> "Giant Pandas"; "React useState" + "React Hooks" -> "React". Prefer that shared subject over the website or brand name - do NOT just default to the domain/site (not "NASA" when the tabs are about the solar system, not "Smithsonian" when they're really about pandas). Only use a brand/product name when the brand itself IS what the tabs are about (e.g. the Cerebras Cloud site -> "Cerebras", the Claude app -> "Claude"). Never stitch a brand and a topic together into a headline ("NASA Solar System"). When the tabs don't share one specific topic but clearly belong to the same everyday category, use the natural, common name people actually use for it - "Social Media" (not just "Social"), "Work", "Shopping", "Finance", "Entertainment", "Travel". Avoid bare generics ("Tabs", "Group", "Misc", "Other"). Keep each name to at most 3-4 words. Skip tabs already in a tab group (those with [group:...]).\n\n` +
+            `Respond ONLY with this JSON object: {"groups": [{"label": "Name", "tabIds": [<tabId>, ...]}]}. tabIds are REAL tab IDs from the tab list above (the [N] numbers).`;
 
-          const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          const res = await fetch(cfg.chatUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
             body: JSON.stringify({
-              model: 'llama-3.3-70b-versatile',
+              model: cfg.model,
               messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: 'organize my tabs' },
               ],
               response_format: { type: 'json_object' },
               temperature: 0.1,
-              max_tokens: 800,
+              max_tokens: 2048,
+              ...(cfg.extraParams ?? {}),
             }),
           });
 
-          if (!res.ok) { sendResponse({ suggestions: [] }); return; }
+          if (!res.ok) {
+            const errText = await res.text().catch(() => '');
+            console.warn('[tabflow] get-group-suggestions: HTTP', res.status, errText.slice(0, 300));
+            sendResponse({ suggestions: [] });
+            return;
+          }
           const data = await res.json();
           if (data.usage) addGroqUsage(data.usage);
           const text = data?.choices?.[0]?.message?.content;
-          if (!text) { sendResponse({ suggestions: [] }); return; }
-          const parsed = JSON.parse(text);
-          const groups: Array<{ label: string; tabIds: number[] }> = parsed?.groups ?? [];
-          // Filter to real, currently-ungrouped tab IDs only - safety net in case
-          // the model returns indices or includes grouped tabs.
-          const suggestions = groups
-            .map((g) => ({
-              label: String(g.label ?? '').trim(),
-              tabIds: (g.tabIds ?? []).map(Number).filter((id: number) => ungroupedSet.has(id)),
-            }))
-            .filter((g) => g.label.length > 0 && g.tabIds.length >= 2)
-            .slice(0, 6);
+          if (!text) {
+            console.warn('[tabflow] get-group-suggestions: empty content in response', JSON.stringify(data).slice(0, 300));
+            sendResponse({ suggestions: [] });
+            return;
+          }
+          console.log('[tabflow] get-group-suggestions: raw content', text.slice(0, 300));
+          let parsed: { groups?: Array<{ label: string; tabIds: number[] }> };
           try {
-            await chrome.storage.session.set({
-              tabflow_ai_group_cache: { tabIds: incomingIds, suggestions },
-            });
-          } catch { /* session storage unavailable - skip caching */ }
+            parsed = JSON.parse(text);
+          } catch (e) {
+            console.warn('[tabflow] get-group-suggestions: JSON parse failed', e, 'content:', text.slice(0, 500));
+            sendResponse({ suggestions: [] });
+            return;
+          }
+          const groups: Array<{ label: string; tabIds: number[] }> = parsed?.groups ?? [];
+          console.log('[tabflow] get-group-suggestions: parsed', groups.length, 'groups from model');
+          // Filter to real, currently-ungrouped tab IDs only - safety net in case
+          // the model returns indices or includes grouped tabs. Claim ids across
+          // groups (first group to claim an id wins) so the same tab can never
+          // land in two suggestions, even if the model repeats it.
+          const claimed = new Set<number>();
+          const suggestions = groups
+            .map((g) => {
+              // Hard cap names at 4 words even if the model ignores the prompt.
+              const label = String(g.label ?? '').trim().split(/\s+/).slice(0, 4).join(' ');
+              const tabIds: number[] = [];
+              for (const raw of g.tabIds ?? []) {
+                const id = Number(raw);
+                if (!ungroupedSet.has(id) || claimed.has(id)) continue;
+                claimed.add(id);
+                tabIds.push(id);
+              }
+              return { label, tabIds };
+            })
+            .filter((g) => g.label.length > 0 && g.tabIds.length >= 2)
+            .slice(0, 8);
+          console.log('[tabflow] get-group-suggestions: returning', suggestions.length, 'groups after filter:', suggestions.map((g) => g.label));
+          // Only cache non-empty results - caching an empty array poisons every
+          // subsequent call until session storage clears.
+          if (suggestions.length > 0) {
+            try {
+              await chrome.storage.session.set({
+                tabflow_ai_group_cache: { tabIds: incomingIds, suggestions },
+              });
+            } catch { /* session storage unavailable - skip caching */ }
+          }
           sendResponse({ suggestions });
         } catch {
           sendResponse({ suggestions: [] });

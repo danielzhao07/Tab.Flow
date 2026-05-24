@@ -35,6 +35,15 @@ export async function updateWorkspace(id: string, tabs: Workspace['tabs']): Prom
   return workspaces[idx];
 }
 
+export async function renameWorkspace(id: string, name: string): Promise<Workspace | null> {
+  const workspaces = await getWorkspaces();
+  const idx = workspaces.findIndex((w) => w.id === id);
+  if (idx === -1) return null;
+  workspaces[idx] = { ...workspaces[idx], name };
+  await chrome.storage.local.set({ [WORKSPACES_KEY]: workspaces });
+  return workspaces[idx];
+}
+
 export async function deleteWorkspace(id: string): Promise<void> {
   const workspaces = await getWorkspaces();
   const filtered = workspaces.filter((w) => w.id !== id);

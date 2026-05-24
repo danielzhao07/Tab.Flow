@@ -3,18 +3,23 @@ export type AgentAction =
   | { type: 'open-urls-in-group'; urls: string[]; title: string; color?: string }
   | { type: 'close-tab'; tabId: number }
   | { type: 'close-tabs'; tabIds: number[] }
+  | { type: 'keep-tabs'; tabIds: number[] }
   | { type: 'open-url'; url: string }
   | { type: 'pin-tab'; tabId: number; pinned: boolean }
   | { type: 'mute-tab'; tabId: number; muted: boolean }
   | { type: 'bookmark-tab'; tabId: number; folder?: string }
   | { type: 'switch-tab'; tabId: number }
   | { type: 'move-to-new-window'; tabId: number }
+  | { type: 'move-tabs-to-new-window'; tabIds: number[] }
   | { type: 'reload-tab'; tabId: number }
   | { type: 'ungroup-tabs'; tabIds: number[] }
   | { type: 'split-view'; tabId1: number; tabId2: number }
   | { type: 'merge-windows' }
   | { type: 'reopen-last-closed' }
   | { type: 'create-workspace'; name: string }
+  | { type: 'update-workspace'; workspaceId: string }
+  | { type: 'rename-workspace'; workspaceId: string; name: string }
+  | { type: 'delete-workspace'; workspaceId: string }
   | { type: 'duplicate-tab'; tabId: number }
   | { type: 'close-by-domain'; domain: string; keepTabId?: number }
   | { type: 'rename-group'; groupId: number; title?: string; color?: string }
@@ -32,18 +37,23 @@ export function describeAction(action: AgentAction): string {
     case 'open-urls-in-group': return `Open ${action.urls.length} tabs in group "${action.title}"`;
     case 'close-tab': return 'Close tab';
     case 'close-tabs': return `Close ${action.tabIds.length} tabs`;
+    case 'keep-tabs': return `Keep ${action.tabIds.length} tab${action.tabIds.length === 1 ? '' : 's'}, close the rest`;
     case 'open-url': return `Open ${action.url}`;
     case 'pin-tab': return action.pinned ? 'Pin tab' : 'Unpin tab';
     case 'mute-tab': return action.muted ? 'Mute tab' : 'Unmute tab';
     case 'bookmark-tab': return action.folder ? `Bookmark tab in "${action.folder}"` : 'Bookmark tab';
     case 'switch-tab': return 'Switch to tab';
     case 'move-to-new-window': return 'Move tab to new window';
+    case 'move-tabs-to-new-window': return `Move ${action.tabIds.length} tab${action.tabIds.length === 1 ? '' : 's'} to a new window`;
     case 'reload-tab': return 'Reload tab';
     case 'ungroup-tabs': return 'Ungroup tabs';
     case 'split-view': return 'Open tabs in split view';
     case 'merge-windows': return 'Merge all windows into one';
     case 'reopen-last-closed': return 'Reopen last closed tab';
     case 'create-workspace': return `Save workspace "${action.name}"`;
+    case 'update-workspace': return 'Update workspace';
+    case 'rename-workspace': return `Rename workspace to "${action.name}"`;
+    case 'delete-workspace': return 'Delete workspace';
     case 'duplicate-tab': return 'Duplicate tab';
     case 'close-by-domain': return `Close all ${action.domain} tabs`;
     case 'rename-group': return action.title ? `Rename group to "${action.title}"` : 'Recolor group';

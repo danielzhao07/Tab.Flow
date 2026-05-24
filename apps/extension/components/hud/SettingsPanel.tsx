@@ -38,7 +38,7 @@ function GroqKeyCard({ value, onSave }: { value: string; onSave: (key: string) =
       }
     } catch {
       setStatus('invalid');
-      setError('Could not reach Groq');
+      setError('Could not reach the AI provider');
     }
   };
 
@@ -110,7 +110,7 @@ function GroqKeyCard({ value, onSave }: { value: string; onSave: (key: string) =
   return (
     <div className="flex flex-col gap-1.5 mt-1.5">
       <a
-        href="https://console.groq.com/keys"
+        href="https://cloud.cerebras.ai/"
         target="_blank"
         rel="noopener noreferrer"
         onClick={(e) => e.stopPropagation()}
@@ -121,7 +121,7 @@ function GroqKeyCard({ value, onSave }: { value: string; onSave: (key: string) =
           color: 'rgba(180,210,255,0.95)',
         }}
       >
-        Get a free Groq key →
+        Get a free Cerebras key →
       </a>
       <input
         type="password"
@@ -143,7 +143,7 @@ function GroqKeyCard({ value, onSave }: { value: string; onSave: (key: string) =
         onKeyDown={(e) => {
           if (e.key === 'Enter') validate(input.trim());
         }}
-        placeholder="paste your Groq key here"
+        placeholder="paste your Cerebras key here"
         className="w-full rounded-lg px-2.5 py-1.5 text-[12px] text-white/65 placeholder-white/22 outline-none font-mono"
         style={{
           background: 'rgba(255,255,255,0.05)',
@@ -438,7 +438,7 @@ export function SettingsPanel({
               <div className="text-[11px] font-semibold text-white/85 mb-2">Finish setting up tab.flow</div>
               <div className="flex flex-col gap-1.5">
                 <SetupItem done={!!authUser} label="Sign in to your account" />
-                <SetupItem done={!!settings.groqApiKey} label="Add your Groq key to unlock AI" />
+                <SetupItem done={!!settings.groqApiKey} label="Add your Cerebras key to unlock AI" />
               </div>
             </div>
           )}
@@ -565,7 +565,7 @@ export function SettingsPanel({
               </div>
             </div>
             <p className="text-[11px] text-white/50 leading-snug mb-2">
-              Add your Groq key to refine bottom-bar group suggestions, polish group names when you organize tabs, and power the <span className="font-mono text-white/65">@</span> AI assistant.
+              Plug in your Cerebras key to unlock smarter grouping and the <span className="font-mono text-white/65">@</span> assistant.
             </p>
             {settings !== null && (
               <div className="flex flex-col gap-1 mt-1.5">

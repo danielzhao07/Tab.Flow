@@ -454,14 +454,14 @@ const DOMAIN_SEMANTIC_CATEGORY: Record<string, { category: string; label: string
   'replit.com': { category: 'dev', label: 'Dev' },
 
   // Social
-  'twitter.com': { category: 'social', label: 'Social' },
-  'x.com': { category: 'social', label: 'Social' },
-  'instagram.com': { category: 'social', label: 'Social' },
-  'facebook.com': { category: 'social', label: 'Social' },
-  'reddit.com': { category: 'social', label: 'Social' },
-  'tiktok.com': { category: 'social', label: 'Social' },
-  'linkedin.com': { category: 'social', label: 'Social' },
-  'snapchat.com': { category: 'social', label: 'Social' },
+  'twitter.com': { category: 'social', label: 'Social Media' },
+  'x.com': { category: 'social', label: 'Social Media' },
+  'instagram.com': { category: 'social', label: 'Social Media' },
+  'facebook.com': { category: 'social', label: 'Social Media' },
+  'reddit.com': { category: 'social', label: 'Social Media' },
+  'tiktok.com': { category: 'social', label: 'Social Media' },
+  'linkedin.com': { category: 'social', label: 'Social Media' },
+  'snapchat.com': { category: 'social', label: 'Social Media' },
 
   // Video / Streaming
   'youtube.com': { category: 'video', label: 'Videos' },
@@ -747,6 +747,48 @@ function titleBigrams(title: string): string[] {
   return bigrams;
 }
 
+// Words that mark a tab title as an account/identity surface. Personal-account
+// pages embed the owner's name in their title chrome - "Mail - Daniel Zhao -
+// Outlook", "Daniel Zhao | LinkedIn", "Calendar - Daniel Zhao - Outlook". When a
+// proposed group label is a proper-noun phrase flanked by these words, it's the
+// account owner's name, which is a poor group name (kept generic - never keyed
+// to a specific name).
+const IDENTITY_CHROME_WORDS = new Set([
+  'outlook', 'hotmail', 'linkedin', 'facebook', 'instagram', 'messenger',
+  'mail', 'inbox', 'calendar', 'messages', 'notifications',
+]);
+
+/**
+ * True when `label` looks like the account owner's personal name rather than a
+ * topic: it's a 1-3 word proper-noun phrase that appears Title-Cased across the
+ * contributing tab titles, and most of those titles are otherwise made up of
+ * account/identity chrome (Mail, Calendar, Outlook, LinkedIn, ...). Generic by
+ * design - it keys off the "name inside service chrome" shape, not any specific
+ * name - so it suppresses any user's name, not one hardcoded value. Exported so
+ * the HUD can also strip name-labels the AI produces, not just the heuristic.
+ */
+export function looksLikeOwnerName(labelLower: string, contributingTitles: string[]): boolean {
+  const words = labelLower.split(/\s+/).filter(Boolean);
+  if (words.length < 1 || words.length > 3) return false;
+  for (const w of words) {
+    if (w.length < 2 || IDENTITY_CHROME_WORDS.has(w) || STOP_WORDS.has(w)) return false;
+  }
+  const labelSet = new Set(words);
+  let supporting = 0;     // titles where every label word appears Title-Cased
+  let chromeFlanked = 0;  // ...and the rest of the title carries identity chrome
+  for (const title of contributingTitles) {
+    const toks = title.split(/[^A-Za-z0-9]+/).filter(Boolean);
+    const titleCased = new Set(
+      toks.filter((t) => /^[A-Z][a-z]+$/.test(t)).map((t) => t.toLowerCase()),
+    );
+    if (!words.every((w) => titleCased.has(w))) continue;
+    supporting++;
+    const rest = toks.map((t) => t.toLowerCase()).filter((t) => !labelSet.has(t));
+    if (rest.some((t) => IDENTITY_CHROME_WORDS.has(t))) chromeFlanked++;
+  }
+  return supporting >= 2 && chromeFlanked >= Math.ceil(supporting * 0.6);
+}
+
 export interface SmartSuggestion {
   label: string;
   tabIds: number[];
@@ -908,10 +950,11 @@ export function getSmartSuggestions(tabs: TabInfo[], existingTitles: Set<string>
   // ── 4. Bigram candidates ──────────────────────────────────────────────
   const bigramMap = new Map<string, Set<number>>();
   for (const tab of tabs) {
-    const text = textForTab(tab);
-    const brand = extractBrandSuffix(tab.title);
-    const fullText = brand ? `${text} ${brand}` : text;
-    for (const bg of new Set(titleBigrams(fullText))) {
+    // Bigrams come from the cleaned title text ONLY - do NOT append the brand
+    // suffix here. Appending it pairs the last content word with the brand and
+    // produces odd mashups (e.g. "Panda Smithsonian", "System NASA"). The brand
+    // already has its own candidate (section 3) and its own unigram (section 5).
+    for (const bg of new Set(titleBigrams(textForTab(tab)))) {
       const ids = bigramMap.get(bg) ?? new Set();
       ids.add(tab.tabId);
       bigramMap.set(bg, ids);
@@ -968,12 +1011,21 @@ export function getSmartSuggestions(tabs: TabInfo[], existingTitles: Set<string>
   // Union of every tab already claimed by an accepted suggestion - used to drop
   // candidates that mostly repeat tabs we've already suggested elsewhere.
   const coveredTabs = new Set<number>();
+  const titleById = new Map<number, string>();
+  for (const tab of tabs) titleById.set(tab.tabId, tab.title ?? '');
 
   for (const candidate of candidates) {
     if (results.length >= 8) break;
 
     const tabIdArray = [...candidate.tabIds];
     if (tabIdArray.length < 2) continue;
+
+    // Drop labels that are really the account owner's name (e.g. "Daniel Zhao"
+    // pulled from "Mail - Daniel Zhao - Outlook"). A person's name is never a
+    // good auto group name; the domain/activity candidate ("Outlook") wins instead.
+    if (looksLikeOwnerName(candidate.label.toLowerCase(), tabIdArray.map((id) => titleById.get(id) ?? ''))) {
+      continue;
+    }
 
     // Skip if label matches or is synonym-similar to an existing Chrome tab group
     const candFP = labelFingerprint(candidate.label);

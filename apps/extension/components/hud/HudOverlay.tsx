@@ -237,6 +237,21 @@ export function HudOverlay() {
         }
         s.setUndoToast({ message: `Closed ${action.tabIds.length} tabs` });
         break;
+      case 'keep-tabs': {
+        // The model only lists which tabs to KEEP; we deterministically close
+        // every other tab in the same window the agent saw. Pinned tabs are
+        // always kept. This avoids the model mis-enumerating a long close list.
+        const keep = new Set(action.tabIds);
+        const universe = s.currentWindowId
+          ? s.tabs.filter((t) => t.windowId === s.currentWindowId)
+          : s.tabs;
+        const toClose = universe.filter((t) => !keep.has(t.tabId) && !t.isPinned);
+        // Safety: refuse to wipe the whole window from an empty/garbage keep list.
+        if (keep.size === 0 || toClose.length >= universe.length) break;
+        for (const t of toClose) a.closeTab(t.tabId);
+        s.setUndoToast({ message: `Closed ${toClose.length} tab${toClose.length === 1 ? '' : 's'}` });
+        break;
+      }
       case 'open-url':
         await chrome.runtime.sendMessage({ type: 'open-url', payload: { url: action.url } });
         break;
@@ -265,6 +280,9 @@ export function HudOverlay() {
       case 'move-to-new-window':
         await chrome.runtime.sendMessage({ type: 'move-to-window', payload: { tabId: action.tabId, windowId: -1 } });
         break;
+      case 'move-tabs-to-new-window':
+        await chrome.runtime.sendMessage({ type: 'move-tabs-to-new-window', payload: { tabIds: action.tabIds } });
+        break;
       case 'reload-tab':
         await chrome.runtime.sendMessage({ type: 'reload-tab', payload: { tabId: action.tabId } });
         break;
@@ -278,7 +296,20 @@ export function HudOverlay() {
         await chrome.runtime.sendMessage({ type: 'merge-windows' });
         break;
       case 'create-workspace':
+        if (!authUser) { s.addToast('Sign in to save workspaces', 'error'); break; }
         await chrome.runtime.sendMessage({ type: 'create-workspace', payload: { name: action.name } });
+        break;
+      case 'update-workspace':
+        if (!authUser) { s.addToast('Sign in to use workspaces', 'error'); break; }
+        await chrome.runtime.sendMessage({ type: 'update-workspace', payload: { workspaceId: action.workspaceId } });
+        break;
+      case 'rename-workspace':
+        if (!authUser) { s.addToast('Sign in to use workspaces', 'error'); break; }
+        await chrome.runtime.sendMessage({ type: 'rename-workspace', payload: { workspaceId: action.workspaceId, name: action.name } });
+        break;
+      case 'delete-workspace':
+        if (!authUser) { s.addToast('Sign in to use workspaces', 'error'); break; }
+        await chrome.runtime.sendMessage({ type: 'delete-workspace', payload: { workspaceId: action.workspaceId } });
         break;
       case 'duplicate-tab':
         await chrome.runtime.sendMessage({ type: 'duplicate-tab', payload: { tabId: action.tabId } });
@@ -318,7 +349,7 @@ export function HudOverlay() {
         : s.tabs;
       const res = await chrome.runtime.sendMessage({
         type: 'ai-agent',
-        payload: { query, tabs: agentTabs, windows: s.otherWindows },
+        payload: { query, tabs: agentTabs, windows: s.otherWindows, signedIn: !!authUser },
       });
       if (res?.error === 'no-key') {
         track('ai.no_key');
@@ -655,6 +686,7 @@ export function HudOverlay() {
                 ogImages={s.ogImages}
                 closingTabIds={s.closingTabIds}
                 onContextMenuOpen={(x, y, items) => setCtxMenu({ x, y, items })}
+                onEditGroup={(g) => s.setGroupEditor({ mode: 'edit', groupId: g.groupId, initialName: g.title, initialColor: g.color })}
               />
             </ErrorBoundary>
           )}

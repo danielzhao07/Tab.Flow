@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { getWorkspaces, saveWorkspace, updateWorkspace, deleteWorkspace, type Workspace } from '@/lib/workspaces';
+import { getWorkspaces, saveWorkspace, updateWorkspace, renameWorkspace, deleteWorkspace, type Workspace } from '@/lib/workspaces';
 import { useDragContext } from '@/lib/hooks/useDragContext';
 import type { TabInfo } from '@/lib/types';
 import type { TokenSet } from '@/lib/auth';
@@ -22,7 +22,10 @@ export function WorkspaceSection({ tabs, onRestore, authUser, onRequestSignIn, a
   const [dropWorkspaceId, setDropWorkspaceId] = useState<string | null>(null);
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const renameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!authUser) return;
@@ -74,6 +77,23 @@ export function WorkspaceSection({ tabs, onRestore, authUser, onRequestSignIn, a
     await deleteWorkspace(id).catch(() => {});
     setWorkspaces((prev) => prev.filter((w) => w.id !== id));
     setDeletingId(null);
+  };
+
+  const startRename = (ws: Workspace) => {
+    setEditingId(ws.id);
+    setEditName(ws.name);
+    requestAnimationFrame(() => { renameRef.current?.focus(); renameRef.current?.select(); });
+  };
+
+  const commitRename = async () => {
+    const id = editingId;
+    if (!id) return;
+    const name = editName.trim();
+    setEditingId(null);
+    const current = workspaces.find((w) => w.id === id);
+    if (!name || !current || name === current.name) return;
+    const updated = await renameWorkspace(id, name).catch(() => null);
+    if (updated) setWorkspaces((prev) => prev.map((w) => w.id === id ? updated : w));
   };
 
   if (!authUser) {
@@ -156,6 +176,23 @@ export function WorkspaceSection({ tabs, onRestore, authUser, onRequestSignIn, a
               }
             }}
           >
+            {editingId === ws.id ? (
+              <input
+                ref={renameRef}
+                type="text"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitRename();
+                  if (e.key === 'Escape') setEditingId(null);
+                }}
+                onBlur={commitRename}
+                data-no-hud-escape="true"
+                className="bg-transparent text-[11px] font-medium text-white/80 placeholder-white/25 outline-none"
+                style={{ height: 26, width: 120, paddingLeft: 10, paddingRight: 10 }}
+              />
+            ) : (
+            <>
             {/* Restore button */}
             <button
               className="flex items-center gap-2 px-2.5"
@@ -179,6 +216,25 @@ export function WorkspaceSection({ tabs, onRestore, authUser, onRequestSignIn, a
               )}
               <span className="text-[11px] font-medium" style={{ color: 'rgba(255,255,255,0.65)' }}>{ws.name}</span>
               <span className="text-[10px]" style={{ color: 'rgba(255,255,255,0.25)' }}>{ws.tabs.length}</span>
+            </button>
+
+            {/* Rename button */}
+            <button
+              className="flex items-center justify-center px-1.5"
+              style={{
+                borderLeft: '1px solid rgba(255,255,255,0.06)',
+                color: 'rgba(255,255,255,0.2)',
+                outline: 'none',
+                cursor: 'pointer',
+              }}
+              onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = 'rgba(147,210,255,0.9)'; (e.currentTarget as HTMLElement).style.background = 'rgba(147,210,255,0.12)'; }}
+              onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = 'rgba(255,255,255,0.2)'; (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
+              onClick={() => startRename(ws)}
+              title={`Rename "${ws.name}"`}
+            >
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+              </svg>
             </button>
 
             {/* Update button */}
@@ -226,6 +282,8 @@ export function WorkspaceSection({ tabs, onRestore, authUser, onRequestSignIn, a
                 </svg>
               )}
             </button>
+            </>
+            )}
           </div>
         );
       })}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TabInfo } from '@/lib/types';
 import type { TabActions } from '@/lib/hooks/useTabActions';
 import type { SmartSuggestion, GroupAddSuggestion } from '@/lib/group-utils';
-import { getDomain, getSmartSuggestions, getGroupAddSuggestions } from '@/lib/group-utils';
+import { getDomain, getSmartSuggestions, getGroupAddSuggestions, looksLikeOwnerName } from '@/lib/group-utils';
 import { useDragContext } from '@/lib/hooks/useDragContext';
 
 const GROUP_COLORS: Record<string, string> = {
@@ -16,6 +16,51 @@ function colorNameFromHex(hex: string): string {
     if (value === hex) return name;
   }
   return 'grey';
+}
+
+// Best-of-both merge for the hybrid grouping. The AI groups lead (the model was
+// seeded with the heuristic, so it keeps the good clusters, fixes names, and
+// adds what it found); the heuristic then fills only the gaps the AI left. A tab
+// can land in at most one group (first claim wins) and near-duplicate names are
+// dropped, so the bar never shows overlapping or redundant pills.
+function mergeHybrid(
+  ai: SmartSuggestion[],
+  heuristic: SmartSuggestion[],
+  ungroupedIds: Set<number>,
+): SmartSuggestion[] {
+  const claimed = new Set<number>();
+  const usedTokens: Set<string>[] = [];
+  const tokenize = (s: string) => new Set(s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+  // Two labels are near-duplicates when one's words are a subset of the other's
+  // ("Docs" vs "React Docs", "Shopping" vs "Amazon Shopping"). Token-subset, not
+  // substring, so short names don't falsely collide (e.g. "AI" vs "Email").
+  const isSubset = (a: Set<string>, b: Set<string>) => {
+    for (const w of a) if (!b.has(w)) return false;
+    return true;
+  };
+  const out: SmartSuggestion[] = [];
+
+  const take = (groups: SmartSuggestion[]) => {
+    for (const g of groups) {
+      const ids = g.tabIds.filter((id) => ungroupedIds.has(id) && !claimed.has(id));
+      if (ids.length < 2) continue;
+      const toks = tokenize(g.label);
+      if (toks.size === 0) continue;
+      let dup = false;
+      for (const u of usedTokens) {
+        const [small, big] = toks.size <= u.size ? [toks, u] : [u, toks];
+        if (isSubset(small, big)) { dup = true; break; }
+      }
+      if (dup) continue;
+      ids.forEach((id) => claimed.add(id));
+      usedTokens.push(toks);
+      out.push({ label: g.label, tabIds: ids });
+    }
+  };
+
+  take(ai);
+  take(heuristic);
+  return out.slice(0, 8);
 }
 
 interface GroupSuggestionsProps {
@@ -42,6 +87,7 @@ export function GroupSuggestions({
   // and we only message the background when the set actually changes.
   const aiCache = useRef<{ sig: string; groups: SmartSuggestion[] } | null>(null);
   const requestedSig = useRef<string>('');
+  const [aiActive, setAiActive] = useState(false);
 
   useEffect(() => {
     const existingTitles = new Set<string>();
@@ -53,51 +99,64 @@ export function GroupSuggestions({
     setAddSuggestions(getGroupAddSuggestions(ungrouped, grouped));
 
     const sig = ungrouped.map((t) => t.tabId).sort((a, b) => a - b).join(',');
-    const heuristicPills = getSmartSuggestions(ungrouped, existingTitles);
+    const heuristicGroups = getSmartSuggestions(ungrouped, existingTitles);
 
-    // The heuristic is always the primary output - show it immediately. If a Groq
-    // key is set we also fire a narrow refinement call (merge near-duplicate pills,
-    // drop redundant ones, attach orphan tabs) and swap the refined pills in when
-    // they arrive. The heuristic stays visible until refinement returns - no blank.
-    setSuggestions(heuristicPills);
+    // No key: heuristic only, no roundtrip.
+    if (!aiEnabled) {
+      setSuggestions(heuristicGroups);
+      setAiActive(false);
+      return;
+    }
 
-    if (!aiEnabled || heuristicPills.length === 0) return;
-
+    // Re-show the cached hybrid result for this tab set instead of re-firing.
     if (aiCache.current?.sig === sig) {
       setSuggestions(aiCache.current.groups);
+      setAiActive(true);
       return;
     }
     if (requestedSig.current === sig) return;
     requestedSig.current = sig;
 
-    // Orphans = ungrouped tabs not claimed by any heuristic pill. Capped at 20
-    // in the background to bound token cost.
-    const pillTabIds = new Set<number>();
-    for (const p of heuristicPills) for (const id of p.tabIds) pillTabIds.add(id);
-    const orphans = ungrouped
-      .filter((t) => !pillTabIds.has(t.tabId))
-      .map((t) => ({ tabId: t.tabId, title: t.title, domain: getDomain(t.url) }));
+    if (ungrouped.length < 2) { setSuggestions([]); return; }
 
+    // Show the heuristic instantly so the bar is never blank, then let the AI
+    // refine it (it's seeded with these same groups, so the swap is smooth).
+    setSuggestions(heuristicGroups);
+    setAiActive(false);
+
+    console.log('[tabflow] get-group-suggestions: calling AI for', ungrouped.length, 'tabs');
     chrome.runtime
-      .sendMessage({
-        type: 'refine-group-suggestions',
-        payload: {
-          pills: heuristicPills.map((p) => ({ label: p.label, tabIds: p.tabIds })),
-          orphans,
-        },
-      })
-      .then((resp: { refined: Array<{ label: string; tabIds: number[] }> | null }) => {
+      .sendMessage({ type: 'get-group-suggestions' })
+      .then((resp: { suggestions?: Array<{ label: string; tabIds: number[] }> }) => {
         if (requestedSig.current !== sig) return;
-        if (!resp?.refined) return; // no refinement available; keep heuristic on screen
         const ungroupedIds = new Set(ungrouped.map((t) => t.tabId));
-        const cleaned = resp.refined
+        const titleById = new Map(tabs.map((t) => [t.tabId, t.title ?? '']));
+        const aiGroups = (resp?.suggestions ?? [])
           .map((g) => ({ label: g.label, tabIds: g.tabIds.filter((id) => ungroupedIds.has(id)) }))
-          .filter((g) => g.tabIds.length >= 2);
-        if (cleaned.length === 0) return;
-        aiCache.current = { sig, groups: cleaned };
-        setSuggestions(cleaned);
+          .filter((g) => g.label && g.tabIds.length >= 2)
+          // Strip name-labels the AI produces too (e.g. "Daniel Zhao"); the
+          // heuristic gap-fill then re-clusters those tabs under a real name.
+          .filter((g) => !looksLikeOwnerName(g.label.toLowerCase(), g.tabIds.map((id) => titleById.get(id) ?? '')));
+        console.log('[tabflow] AI returned', aiGroups.length, 'groups:', aiGroups.map((g) => g.label));
+        if (aiGroups.length > 0) {
+          // Best of both: AI leads, heuristic fills any gaps the AI left.
+          const merged = mergeHybrid(aiGroups, heuristicGroups, ungroupedIds);
+          aiCache.current = { sig, groups: merged };
+          setSuggestions(merged);
+          setAiActive(true);
+        } else {
+          // AI returned nothing - keep the heuristic already on screen.
+          setSuggestions(heuristicGroups);
+          setAiActive(false);
+        }
       })
-      .catch(() => { /* refinement is best-effort; heuristic already showing */ });
+      .catch((err) => {
+        console.warn('[tabflow] get-group-suggestions failed:', err);
+        if (requestedSig.current === sig) {
+          setSuggestions(heuristicGroups);
+          setAiActive(false);
+        }
+      });
   }, [tabs, aiEnabled]);
 
   const existingGroups = useMemo(() => {
@@ -128,7 +187,9 @@ export function GroupSuggestions({
       className="flex items-center gap-1.5 px-3 py-1.5 shrink-0 overflow-x-auto"
       style={{ borderTop: '1px solid rgba(255,255,255,0.04)', background: 'rgba(0,0,0,0.18)' }}
     >
-      <span className="text-[9px] text-white/20 uppercase tracking-wider shrink-0 mr-1">Groups</span>
+      <span className="text-[9px] uppercase tracking-wider shrink-0 mr-1" style={{ color: aiActive ? 'rgba(120,180,255,0.75)' : 'rgba(255,255,255,0.2)' }}>
+        {aiActive ? 'Groups · ai' : 'Groups'}
+      </span>
 
       {/* Existing groups */}
       {existingGroups.map((g) => {
