@@ -5,6 +5,7 @@ import { recordVisit } from '@/lib/frecency';
 import { getBookmarks, addBookmark, removeBookmark } from '@/lib/bookmarks';
 import { getNotesMap, saveNote, deleteNote } from '@/lib/notes';
 import { getSmartGroupName } from '@/lib/group-utils';
+import { track } from '@/lib/telemetry';
 import type { TabInfo } from '@/lib/types';
 
 import { getApiUrl, getDeviceId } from '@/lib/api-client';
@@ -482,6 +483,7 @@ export default defineBackground(() => {
     chrome.runtime.setUninstallURL('https://tabflow.tech/goodbye.html');
 
     if (reason === 'install') {
+      track('extension.installed', { version: chrome.runtime.getManifest().version }).catch(() => {});
       // Open welcome page
       chrome.tabs.create({ url: chrome.runtime.getURL('/welcome.html') });
       const existing = await getStoredTokens();
@@ -1072,6 +1074,9 @@ export default defineBackground(() => {
               });
             }
           } catch { /* group info update best-effort */ }
+          // Count tabs being organized into a group - tab count + whether this
+          // was an undo re-group. No titles or URLs.
+          track('tabs.organized', { count: validTabIds.length, existing_group: targetGroupId != null }).catch(() => {});
           broadcastUpdate();
           sendResponse({ success: true, groupId: resolvedGroupId });
         } catch (err) {

@@ -256,12 +256,13 @@
     <h2>7. Third-Party Services</h2>
     <p>The Service integrates with the following third-party services. Each is only active when you use the corresponding feature:</p>
     <ul>
-      <li><strong>Groq:</strong> Powers the AI tab assistant. Your query and open tab titles are sent only when you actively use the AI chat. Subject to <a href="https://groq.com/privacy-policy/" target="_blank" rel="noopener">Groq's Privacy Policy</a>.</li>
+      <li><strong>Cerebras:</strong> Powers the AI tab assistant. When you actively use the AI chat, your query and open tab titles are sent to your configured AI provider (Cerebras by default). Subject to <a href="https://www.cerebras.ai/" target="_blank" rel="noopener">Cerebras's Privacy Policy</a>.</li>
       <li><strong>AWS Cognito:</strong> Handles user authentication and account management. Your email and hashed password are stored by AWS. Subject to <a href="https://aws.amazon.com/privacy/" target="_blank" rel="noopener">AWS's Privacy Policy</a>.</li>
       <li><strong>AWS S3:</strong> Used for optional thumbnail storage. Images are stored in a private bucket accessible only to your authenticated account.</li>
       <li><strong>Neon (PostgreSQL):</strong> Cloud database for workspaces, bookmarks, notes, and user settings when you are signed in. Subject to <a href="https://neon.tech/privacy" target="_blank" rel="noopener">Neon's Privacy Policy</a>.</li>
+      <li><strong>PostHog:</strong> Anonymous product analytics. We send event names and small non-identifying properties (for example, when the overlay is opened and how many tabs are grouped), tied only to a random per-install identifier. We do <strong>not</strong> send tab URLs, titles, page content, or AI prompts. Subject to <a href="https://posthog.com/privacy" target="_blank" rel="noopener">PostHog's Privacy Policy</a>.</li>
     </ul>
-    <p>We do not use any analytics, tracking, or advertising SDKs in tab.flow.</p>
+    <p>We use this anonymous analytics only to understand which features are used and to improve the Service. We do not use advertising SDKs, and we do not sell your data.</p>
 
     <!-- 8 -->
     <h2>8. Google API Services User Data Policy</h2>
