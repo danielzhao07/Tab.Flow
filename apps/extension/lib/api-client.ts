@@ -120,6 +120,13 @@ export async function syncSettingsToCloud(settings: Record<string, unknown>): Pr
   });
 }
 
+// Pull this account's saved settings from the cloud. Returns null when the
+// account has no settings record yet.
+export async function fetchSettingsFromCloud(): Promise<Record<string, unknown> | null> {
+  const data = await request<{ settings: Record<string, unknown> | null }>('/api/sync/settings');
+  return data.settings ?? null;
+}
+
 // ---- AI: semantic search ----
 export interface SemanticSearchResult {
   url: string;

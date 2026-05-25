@@ -7,6 +7,7 @@ import {
   signIn,
   type TokenSet,
 } from '@/lib/auth';
+import { restoreKeyFromCloud } from '@/lib/settings';
 
 type View = 'signin' | 'signup' | 'confirm';
 
@@ -286,6 +287,9 @@ export function App() {
     : '';
 
   const completeAuth = async (tokenSet: TokenSet) => {
+    // Tokens are stored by the sign-in call above, so this account's saved AI key
+    // can now be pulled back from the cloud (or cleared if the account has none).
+    await restoreKeyFromCloud().catch(() => {});
     await chrome.runtime.sendMessage({ type: 'auth-complete', success: true, tokenSet });
     window.close();
   };
