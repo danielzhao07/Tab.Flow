@@ -28,7 +28,7 @@ interface QueuedEvent {
 let distinctIdCache: string | null = null;
 let flushing = false;
 
-async function getDistinctId(): Promise<string> {
+export async function getDistinctId(): Promise<string> {
   if (distinctIdCache) return distinctIdCache;
   const result = await chrome.storage.local.get(DISTINCT_ID_KEY);
   let id = result[DISTINCT_ID_KEY] as string | undefined;

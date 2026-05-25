@@ -574,7 +574,7 @@ export function SettingsPanel({
                   onSave={(key) => onSettingChange({ groqApiKey: key })}
                 />
                 {groqUsage && groqUsage.total > 0 && (() => {
-                  const DAILY_CAP = 50_000;
+                  const DAILY_CAP = 1_000_000;
                   const pct = Math.min(groqUsage.total / DAILY_CAP, 1);
                   const color = pct < 0.5 ? 'rgba(100,220,160,0.8)' : pct < 0.8 ? 'rgba(255,200,80,0.8)' : 'rgba(255,100,80,0.8)';
                   return (
@@ -584,7 +584,7 @@ export function SettingsPanel({
                           {groqUsage.date ? `Since ${groqUsage.date}` : 'Today'} · resets daily
                         </span>
                         <span className="text-[10px] font-medium" style={{ color: 'rgba(255,255,255,0.45)' }}>
-                          {groqUsage.total.toLocaleString()} / 100k tokens
+                          {groqUsage.total.toLocaleString()} / 1M tokens
                         </span>
                       </div>
                       <div className="rounded-full overflow-hidden" style={{ height: 3, background: 'rgba(255,255,255,0.07)' }}>

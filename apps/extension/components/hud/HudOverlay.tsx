@@ -354,7 +354,7 @@ export function HudOverlay() {
       if (res?.error === 'no-key') {
         track('ai.no_key');
         setAgentResult({
-          message: 'AI needs a free Groq key - opening settings…',
+          message: 'AI needs a free Cerebras key - opening settings…',
           actions: [],
         });
         setAiPending(false);
@@ -583,7 +583,7 @@ export function HudOverlay() {
               color: showSettings ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.35)',
             }}
             title={(!authUser || !s.settings?.groqApiKey)
-              ? 'Finish setup: sign in and add your Groq key'
+              ? 'Finish setup: sign in and add your Cerebras key'
               : 'Settings'}
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

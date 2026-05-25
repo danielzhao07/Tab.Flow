@@ -5,7 +5,7 @@ import { recordVisit } from '@/lib/frecency';
 import { getBookmarks, addBookmark, removeBookmark } from '@/lib/bookmarks';
 import { getNotesMap, saveNote, deleteNote } from '@/lib/notes';
 import { getSmartGroupName } from '@/lib/group-utils';
-import { track } from '@/lib/telemetry';
+import { track, getDistinctId } from '@/lib/telemetry';
 import type { TabInfo } from '@/lib/types';
 
 import { getApiUrl, getDeviceId } from '@/lib/api-client';
@@ -239,19 +239,25 @@ function parseGroqError(body: string, status: number, headers?: Headers): string
       }
     }
 
-    const isPerDay = /per day|TPD|RPD/i.test(msg);
-    const scope = isPerDay ? 'Daily Groq limit reached.' : 'Groq rate limit reached.';
+    // Daily vs per-minute. Match the wording providers use (Groq: "per day",
+    // TPD/RPD; Cerebras: "daily"/"quota"), and fall back to the retry delay: a
+    // per-minute limit resets in seconds, a daily one in hours - so any reset
+    // longer than ~10 min is a daily cap regardless of how it's phrased.
+    const isPerDay =
+      /per[\s-]?day|daily|TPD|RPD|quota/i.test(msg) ||
+      (retrySeconds !== null && retrySeconds > 600);
+    const scope = isPerDay ? 'Daily AI limit reached.' : 'AI rate limit reached.';
     if (retrySeconds !== null) {
       return `${scope} ${formatRetryDelay(retrySeconds)}`;
     }
     return isPerDay
-      ? 'Daily Groq limit reached. Try again later today.'
-      : 'Groq rate limit reached. Wait a moment and try again.';
+      ? 'Daily AI limit reached. Try again later today.'
+      : 'AI rate limit reached. Wait a moment and try again.';
   }
 
-  if (status === 401) return 'Invalid Groq API key - get a new one at console.groq.com/keys.';
+  if (status === 401) return 'Invalid API key - check your AI key in settings.';
   if (msg) return msg.length > 120 ? msg.slice(0, 120) + '…' : msg;
-  return `Groq error (${status}). Check your API key in settings.`;
+  return `AI error (${status}). Check your API key in settings.`;
 }
 
 function getDomainFromUrl(url: string): string {
@@ -454,10 +460,25 @@ function injectLoadingOverlay(tabId: number): void {
   }).catch(() => {});
 }
 
+// Build the uninstall feedback URL with the same anonymous id used for analytics
+// (so uninstall feedback ties back to that install's usage) plus the current
+// version. Falls back to the bare URL if the id can't be read.
+async function setUninstallFeedbackURL(): Promise<void> {
+  try {
+    const id = await getDistinctId();
+    const v = chrome.runtime.getManifest().version;
+    chrome.runtime.setUninstallURL(
+      `https://tabflow.tech/goodbye.html?id=${encodeURIComponent(id)}&v=${encodeURIComponent(v)}`,
+    );
+  } catch {
+    chrome.runtime.setUninstallURL('https://tabflow.tech/goodbye.html');
+  }
+}
+
 export default defineBackground(() => {
   // Set on every service worker startup - MV3 workers restart frequently and
   // setUninstallURL does not persist across restarts, so onInstalled alone is not enough.
-  chrome.runtime.setUninstallURL('https://tabflow.tech/goodbye.html');
+  setUninstallFeedbackURL();
 
   // Initialize MRU list on install/startup
   initializeMRU();
@@ -480,7 +501,7 @@ export default defineBackground(() => {
   // First install: auto-trigger sign-in popup + set uninstall feedback URL
   chrome.runtime.onInstalled.addListener(async ({ reason }) => {
     // Always set uninstall URL (on install AND update) so existing users get the fix too
-    chrome.runtime.setUninstallURL('https://tabflow.tech/goodbye.html');
+    setUninstallFeedbackURL();
 
     if (reason === 'install') {
       track('extension.installed', { version: chrome.runtime.getManifest().version }).catch(() => {});
