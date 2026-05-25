@@ -23,9 +23,9 @@
   <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" alt="React 19" />
   <img src="https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white" alt="Express 5" />
   <img src="https://img.shields.io/badge/PostgreSQL-Neon-4169E1?logo=postgresql&logoColor=white" alt="Neon PostgreSQL" />
-  <img src="https://img.shields.io/badge/Groq-LLaMA_3.3-F55036?logo=meta&logoColor=white" alt="Groq LLaMA 3.3" />
+  <img src="https://img.shields.io/badge/AI-Cerebras_gpt--oss--120B-FF6B35" alt="Cerebras gpt-oss-120B" />
   <img src="https://img.shields.io/badge/AWS-Cognito%20%7C%20S3-FF9900?logo=amazonaws&logoColor=white" alt="AWS" />
-  <img src="https://img.shields.io/badge/License-All%20Rights%20Reserved-red.svg" alt="License: All Rights Reserved" />
+  <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" />
 </p>
 
 <p align="center">
@@ -69,7 +69,7 @@ https://github.com/user-attachments/assets/d0fc4205-6c1c-43f8-86e4-90386e4fb07a
 
 ### Meet flow, your AI tab assistant
 
-Just tell **flow** what you need. Group your work tabs, close everything from yesterday, or save this session for later. **flow** handles the rest. Powered by Groq's LLaMA 3.3 70B with 21 action types.
+Just tell **flow** what you need. Group your work tabs, close everything from yesterday, or save this session for later. **flow** handles the rest. Powered by Cerebras gpt-oss-120B (Groq llama-3.3-70b as a silent fallback) with 21 action types.
 
 https://github.com/user-attachments/assets/e2f31015-b7b6-4a8f-9764-ff76c44cc7d2
 
@@ -110,7 +110,7 @@ https://github.com/user-attachments/assets/d3026008-fcb8-4142-b2c2-44158597da4e
 | **TypeScript 5.6** | End to end type safety |
 | **Tailwind CSS 3.4** | Utility first styling scoped to shadow DOM |
 | **Fuse.js 7** | Weighted fuzzy search (title 0.7, URL 0.3, notes 0.2) |
-| **Groq SDK** | LLaMA 3.3 70B AI tab assistant (client side, user's API key) |
+| **Cerebras gpt-oss-120B** | AI tab assistant (BYOK; Groq llama-3.3-70b as silent fallback) |
 | **Chrome APIs** | tabs, tabGroups, sessions, storage, alarms, identity, bookmarks, captureVisibleTab |
 
 ### API (`apps/api/`)
@@ -132,7 +132,7 @@ https://github.com/user-attachments/assets/d3026008-fcb8-4142-b2c2-44158597da4e
 | **Neon** | Serverless PostgreSQL for workspaces, bookmarks, notes, analytics, and settings |
 | **AWS Cognito** | OAuth 2.0 Authorization Code + PKCE authentication |
 | **AWS S3** | Tab thumbnail storage with presigned URLs |
-| **Groq** | LLaMA 3.3 70B inference for the AI tab assistant |
+| **Cerebras** | gpt-oss-120B inference for the AI tab assistant (Groq llama-3.3-70b as silent fallback) |
 | **Google Gemini** | Embedding model for server side semantic search |
 
 ---
@@ -155,13 +155,13 @@ https://github.com/user-attachments/assets/d3026008-fcb8-4142-b2c2-44158597da4e
 
 ### AI Tab Assistant
 - Type **@** in the search bar to activate the AI agent
-- Powered by **Groq** running **LLaMA 3.3 70B Versatile** (temperature 0.1, JSON mode)
+- Powered by **Cerebras** running **gpt-oss-120B** (temperature 0.1, JSON mode); Groq llama-3.3-70b as a silent fallback
 - Understands all open tabs with full context including titles, URLs, domains, groups, windows, and flags
 - **21 action types**: group tabs, close tabs, open URLs, pin, mute, bookmark (with folder creation), switch, move to new window, split view, merge windows, create workspace, duplicate, reload, discard, rename groups, close by domain, and more
 - Smart URL construction for 50+ services (YouTube, Spotify, Google Maps, Amazon, Reddit, etc.)
 - Prompt history with arrow up/down navigation, persisted across sessions (max 50)
 - Thinking indicator with spinning sparkle and action checklist with checkmarks/spinners
-- Users provide their own free Groq API key in settings
+- Users provide their own free Cerebras API key in settings ([cloud.cerebras.ai](https://cloud.cerebras.ai))
 
 ### Workspaces
 - Save current window's tabs as a named workspace with automatic filtering of restricted URLs
@@ -269,7 +269,7 @@ https://github.com/user-attachments/assets/d3026008-fcb8-4142-b2c2-44158597da4e
 - Chrome or Chromium based browser
 - (Optional) Neon PostgreSQL database for cloud sync
 - (Optional) AWS account for Cognito auth + S3 thumbnails
-- (Optional) Groq API key for AI tab assistant (free at [console.groq.com](https://console.groq.com))
+- (Optional) Cerebras API key for AI tab assistant (free at [cloud.cerebras.ai](https://cloud.cerebras.ai))
 
 ### Installation
 
@@ -324,8 +324,4 @@ pnpm dev:all
 
 ## License
 
-Copyright (c) 2025 Daniel Zhao. All rights reserved.
-
-This software and associated documentation files (the "Software") are proprietary and confidential. Unauthorized copying, modification, distribution, or use of this Software, via any medium, is strictly prohibited without express written permission from the copyright holder.
-
-See [LICENSE](LICENSE) for full terms.
+[MIT](LICENSE) © 2026 Daniel Zhao
