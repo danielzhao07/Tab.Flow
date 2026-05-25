@@ -29,6 +29,12 @@
 </p>
 
 <p align="center">
+  <a href="https://www.linkedin.com/in/daniel--zhao"><img src="https://img.shields.io/badge/LinkedIn-Daniel%20Zhao-0A66C2?logo=linkedin&logoColor=white" alt="LinkedIn" /></a>
+  &nbsp;
+  <a href="https://x.com/danielzhao2007"><img src="https://img.shields.io/badge/X-@danielzhao2007-000000?logo=x&logoColor=white" alt="X (Twitter)" /></a>
+</p>
+
+<p align="center">
   Free forever &nbsp;&middot;&nbsp; No sign up required &nbsp;&middot;&nbsp; Works on all Chromium browsers
 </p>
 
