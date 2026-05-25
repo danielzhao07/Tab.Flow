@@ -18,27 +18,65 @@ function colorNameFromHex(hex: string): string {
   return 'grey';
 }
 
-// Best-of-both merge for the hybrid grouping. The AI groups lead (the model was
-// seeded with the heuristic, so it keeps the good clusters, fixes names, and
-// adds what it found); the heuristic then fills only the gaps the AI left. A tab
-// can land in at most one group (first claim wins) and near-duplicate names are
-// dropped, so the bar never shows overlapping or redundant pills.
+// Largest a single group should get. Groups can be sizeable when many tabs truly
+// share a subject (e.g. lots of social-media tabs), but cap it so one group never
+// swallows "too many" tabs.
+const MAX_GROUP_SIZE = 12;
+
+// Synonyms collapsed to one concept so same-category groups merge even when their
+// labels differ ("Outlook Mail" + "Email" -> both carry "email"). Brand/provider
+// words are left as-is.
+const LABEL_SYNONYM: Record<string, string> = {
+  mail: 'email', emails: 'email', inbox: 'email', webmail: 'email', gmail: 'email',
+  videos: 'video', vids: 'video',
+};
+// When two groups merge and the only difference is a provider word, the clean
+// category name wins (e.g. "Outlook Mail" + "Email" -> "Email").
+const CANONICAL_DISPLAY: Record<string, string> = { email: 'Email', video: 'Videos' };
+
+// Best-of-both merge for the hybrid grouping. The AI groups lead; subsequent
+// groups (more AI, then heuristic) either MERGE into an existing same-concept
+// group - growing it and keeping the cleaner category name - or are added as a
+// new group for a gap. A tab lands in at most one group (first claim wins) and
+// near-duplicate / same-category names never form a second pill.
 function mergeHybrid(
   ai: SmartSuggestion[],
   heuristic: SmartSuggestion[],
   ungroupedIds: Set<number>,
 ): SmartSuggestion[] {
   const claimed = new Set<number>();
-  const usedTokens: Set<string>[] = [];
-  const tokenize = (s: string) => new Set(s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+  const out: SmartSuggestion[] = [];
+  const outTokens: Set<string>[] = []; // aligned with `out`, for dup/merge lookup
+  const tokenize = (s: string) =>
+    new Set([...s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)].map((w) => LABEL_SYNONYM[w] ?? w));
   // Two labels are near-duplicates when one's words are a subset of the other's
-  // ("Docs" vs "React Docs", "Shopping" vs "Amazon Shopping"). Token-subset, not
+  // ("Docs" vs "React Docs", "Email" vs "Outlook Mail"). Token-subset, not
   // substring, so short names don't falsely collide (e.g. "AI" vs "Email").
   const isSubset = (a: Set<string>, b: Set<string>) => {
     for (const w of a) if (!b.has(w)) return false;
     return true;
   };
-  const out: SmartSuggestion[] = [];
+  const dupIndex = (toks: Set<string>) => {
+    for (let i = 0; i < outTokens.length; i++) {
+      const u = outTokens[i];
+      const [small, big] = toks.size <= u.size ? [toks, u] : [u, toks];
+      if (isSubset(small, big)) return i;
+    }
+    return -1;
+  };
+  // Pick the label to keep when group `incoming` merges into existing group `dup`.
+  // Default to the MORE SPECIFIC (more words) label - "React Docs" beats "Docs" -
+  // but if the shared concept has a canonical category name, that wins, so a bare
+  // provider qualifier is dropped ("Outlook Mail" -> "Email").
+  const chooseLabel = (incToks: Set<string>, incLabel: string, dupIdx: number) => {
+    const exToks = outTokens[dupIdx];
+    const small = incToks.size <= exToks.size ? incToks : exToks;
+    if (small.size === 1) {
+      const canonical = CANONICAL_DISPLAY[[...small][0]];
+      if (canonical) return canonical;
+    }
+    return incToks.size > exToks.size ? incLabel : out[dupIdx].label;
+  };
 
   const take = (groups: SmartSuggestion[]) => {
     for (const g of groups) {
@@ -46,15 +84,26 @@ function mergeHybrid(
       if (ids.length < 2) continue;
       const toks = tokenize(g.label);
       if (toks.size === 0) continue;
-      let dup = false;
-      for (const u of usedTokens) {
-        const [small, big] = toks.size <= u.size ? [toks, u] : [u, toks];
-        if (isSubset(small, big)) { dup = true; break; }
+
+      const dup = dupIndex(toks);
+      if (dup >= 0) {
+        // Same concept as an existing group: fold these tabs in (bigger group, up
+        // to the cap) and keep the better name.
+        const target = out[dup];
+        target.label = chooseLabel(toks, g.label, dup);
+        outTokens[dup] = new Set([...outTokens[dup], ...toks]);
+        for (const id of ids) {
+          if (target.tabIds.length >= MAX_GROUP_SIZE) break;
+          claimed.add(id);
+          target.tabIds.push(id);
+        }
+        continue;
       }
-      if (dup) continue;
-      ids.forEach((id) => claimed.add(id));
-      usedTokens.push(toks);
-      out.push({ label: g.label, tabIds: ids });
+
+      const capped = ids.slice(0, MAX_GROUP_SIZE);
+      capped.forEach((id) => claimed.add(id));
+      outTokens.push(toks);
+      out.push({ label: g.label, tabIds: capped });
     }
   };
 
