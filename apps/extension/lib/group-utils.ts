@@ -378,6 +378,9 @@ const STOP_WORDS = new Set([
   // (e.g. a space museum and a zoo both containing "National")
   'topics', 'topic', 'national', 'international', 'global', 'regional',
   'central', 'federal', 'worldwide', 'nationwide', 'official',
+  // Bare portal / editor words that make weak group names. "Edit" comes from
+  // Canva ".../edit" URLs that are common noise across different documents, preventing a shared
+  'edit'
 ]);
 
 /**
