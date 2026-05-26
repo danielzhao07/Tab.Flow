@@ -1,14 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
-import { getWorkspaces, saveWorkspace, updateWorkspace, renameWorkspace, deleteWorkspace, refreshWorkspacesFromCloud, type Workspace } from '@/lib/workspaces';
+import { getWorkspaces, saveWorkspace, updateWorkspace, renameWorkspace, deleteWorkspace, type Workspace } from '@/lib/workspaces';
 import { useDragContext } from '@/lib/hooks/useDragContext';
 import type { TabInfo } from '@/lib/types';
 import type { TokenSet } from '@/lib/auth';
-
-// Throttle the cloud refresh-on-HUD-open. Module scope (persists across the
-// component's mount/unmount cycles within the same page) so opening the HUD
-// rapidly only triggers one cloud fetch per window.
-let lastWsCloudRefresh = 0;
-const WS_REFRESH_INTERVAL_MS = 25_000;
 
 interface WorkspaceSectionProps {
   tabs: TabInfo[];
@@ -37,16 +31,6 @@ export function WorkspaceSection({ tabs, onRestore, authUser, onRequestSignIn, a
   useEffect(() => {
     if (!authUser) return;
     getWorkspaces().then(setWorkspaces).catch(() => {});
-    // This effect runs on each HUD open (the component remounts when the HUD
-    // becomes visible). Pull the latest from the cloud once per ~25s so a
-    // separate, already-signed-in device sees workspaces added elsewhere. Merge
-    // semantics keep just-saved local workspaces safe from clobber, and the
-    // storage listener below picks up the merged result without a remount.
-    const now = Date.now();
-    if (now - lastWsCloudRefresh > WS_REFRESH_INTERVAL_MS) {
-      lastWsCloudRefresh = now;
-      refreshWorkspacesFromCloud().catch(() => {});
-    }
     // The cloud restore runs in the background after sign-in. Reflect its
     // in-flight flag as a "syncing…" state, and re-read the list the moment the
     // restored workspaces land in storage (so they appear without a reopen).
