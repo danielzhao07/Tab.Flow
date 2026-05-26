@@ -93,3 +93,41 @@ export async function restoreWorkspacesFromCloud(): Promise<void> {
     .sort((a, b) => b.createdAt - a.createdAt); // newest first, matching local order
   await chrome.storage.local.set({ [WORKSPACES_KEY]: restored });
 }
+
+/**
+ * Lightweight refresh used on HUD open so an already-signed-in second device
+ * picks up workspaces added/edited elsewhere. Unlike restoreWorkspacesFromCloud,
+ * this MERGES: cloud is authoritative for shared ids (latest name/tabs), but
+ * local-only workspaces are kept - so a workspace the user just saved (whose
+ * push may still be in flight) is never clobbered by a stale cloud snapshot.
+ * Deletions from other devices propagate only on full sign-in, not via this
+ * refresh - an acceptable trade for never losing in-flight local data.
+ * No-ops on fetch failure.
+ */
+export async function refreshWorkspacesFromCloud(): Promise<void> {
+  let cloud;
+  try {
+    cloud = await fetchWorkspacesFromCloud();
+  } catch {
+    return;
+  }
+  const local = await getWorkspaces();
+  const byId = new Map<string, Workspace>(local.map((w) => [w.id, w]));
+  for (const w of cloud) {
+    const existing = byId.get(w.id);
+    byId.set(w.id, {
+      id: w.id,
+      name: w.name,
+      createdAt: w.createdAt ? new Date(w.createdAt).getTime() : (existing?.createdAt ?? Date.now()),
+      tabs: (w.tabs ?? []).map((t) => ({
+        title: t.title,
+        url: t.url,
+        faviconUrl: t.faviconUrl ?? '',
+        groupTitle: t.groupTitle,
+        groupColor: t.groupColor,
+      })),
+    });
+  }
+  const merged = [...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
+  await chrome.storage.local.set({ [WORKSPACES_KEY]: merged });
+}

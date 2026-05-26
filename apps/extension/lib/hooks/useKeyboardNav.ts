@@ -51,24 +51,34 @@ export function useKeyboardNav(
       const len = s.displayTabs.length;
       if (len === 0) return;
 
+      // The HUD's main search input is auto-focused on open, but it's a single-
+      // line text field - so vertical arrows have no meaning there and should
+      // always navigate the grid. Horizontal arrows should only stay with the
+      // input when there's text to move through; in an empty search box the
+      // cursor goes nowhere, which made the HUD feel broken right after opening.
+      const isHudSearch = isInput && target?.hasAttribute('data-hud-search');
+      const isHudSearchEmpty = isHudSearch && (target as HTMLInputElement).value.length === 0;
+      const horizontalGoesToGrid = !isInput || (isHudSearch && isHudSearchEmpty);
+      const verticalGoesToGrid = !isInput || isHudSearch;
+
       switch (e.key) {
         case 'ArrowRight':
-          if (isInput) break; // let the input handle cursor movement
+          if (!horizontalGoesToGrid) break; // let the input handle cursor movement
           e.preventDefault();
           s.setSelectedIndex((i) => Math.min(i + 1, len - 1));
           break;
         case 'ArrowLeft':
-          if (isInput) break;
+          if (!horizontalGoesToGrid) break;
           e.preventDefault();
           s.setSelectedIndex((i) => Math.max(i - 1, 0));
           break;
         case 'ArrowDown':
-          if (isInput) break;
+          if (!verticalGoesToGrid) break;
           e.preventDefault();
           s.setSelectedIndex((i) => Math.min(i + cols, len - 1));
           break;
         case 'ArrowUp':
-          if (isInput) break;
+          if (!verticalGoesToGrid) break;
           e.preventDefault();
           s.setSelectedIndex((i) => Math.max(i - cols, 0));
           break;
