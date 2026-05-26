@@ -1,11 +1,10 @@
 <p align="center">
-  <img src="apps/extension/public/TabFlowV4.png" alt="tab.flow logo" width="120" />
+  <img src="docs/banner.png" alt="tab.flow - your browser, beautifully organized" width="100%" />
 </p>
 
 <h1 align="center">tab.flow</h1>
 
 <p align="center">
-  <strong>Your browser, beautifully organized.</strong><br/>
   Stop losing your tabs. tab.flow gives you a stunning visual grid, an AI tab assistant, and instant control. Just press Alt+Q.
 </p>
 
