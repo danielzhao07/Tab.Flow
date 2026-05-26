@@ -7,7 +7,7 @@
 <p align="center">
   <strong>Your browser, beautifully organized.</strong><br/>
   Stop losing your tabs. tab.flow gives you a stunning visual grid, an AI tab assistant, and instant control. Just press Alt+Q.<br/>
-  <strong><i>Daniel Zhao<strong>
+  <strong><i>Daniel Zhao<i><strong>
 </p>
 
 <p align="center">
