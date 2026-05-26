@@ -26,6 +26,15 @@ chrome.storage.local.get('tabflow_tokens').then((r) => {
   }
 }).catch(() => { /* not signed in */ });
 
+// Update the moment the token is written, no matter how sign-in completed. This
+// is what makes the button flip after the Google OAuth popup, not just after the
+// email/password button (whose result flowed back through the sign-in response).
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local' || !('tabflow_tokens' in changes)) return;
+  const tokens = changes.tabflow_tokens.newValue as { email?: string } | undefined;
+  if (tokens) showSignedIn(tokens.email);
+});
+
 signinBtn?.addEventListener('click', async () => {
   const original = signinBtn.textContent;
   signinBtn.textContent = 'Opening sign-in…';

@@ -34,6 +34,7 @@ export function HudOverlay() {
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [setupPromptDismissed, setSetupPromptDismissed] = useState(false);
   const [aiMode, setAiMode] = useState(false);
   const [aiQuery, setAiQuery] = useState('');
   const [aiPending, setAiPending] = useState(false);
@@ -89,6 +90,19 @@ export function HudOverlay() {
       }
     }).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keep auth state in sync with the stored token, regardless of HOW sign-in
+  // happened. The token write is the single source of truth, so this fires for
+  // the Google OAuth popup too - not just the in-panel email/password button
+  // (whose success only flowed back through the sign-in message response).
+  useEffect(() => {
+    const onStorage = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area !== 'local' || !('tabflow_tokens' in changes)) return;
+      setAuthUser((changes.tabflow_tokens.newValue as TokenSet | undefined) ?? null);
+    };
+    chrome.storage.onChanged.addListener(onStorage);
+    return () => chrome.storage.onChanged.removeListener(onStorage);
+  }, []);
 
   // Listen for messages from background
   useEffect(() => {
@@ -549,6 +563,56 @@ export function HudOverlay() {
           transition: 'opacity 120ms ease-out, transform 120ms ease-out',
         }}
       >
+        {/* Setup prompt (top-right): nudge to finish whatever's missing - sign-in,
+            AI key, or both. Dismissable; hidden once setup is complete or the
+            settings panel is open. */}
+        {(() => {
+          const needsSignIn = !authUser;
+          const needsKey = !s.settings?.groqApiKey;
+          if (showSettings || setupPromptDismissed || (!needsSignIn && !needsKey)) return null;
+          const message = needsSignIn && needsKey
+            ? 'Sign in or create an account, and add your Cerebras key to unlock the AI assistant.'
+            : needsSignIn
+              ? 'Sign in or create an account to sync your tabs, workspaces, and settings across devices.'
+              : 'Add your free Cerebras key to unlock the AI assistant.';
+          return (
+            <div
+              className="absolute"
+              style={{
+                top: 52, right: 16, zIndex: 2147483647, width: 300,
+                background: 'rgba(20,28,46,0.97)',
+                border: '1px solid rgba(59,130,246,0.4)',
+                borderRadius: 12,
+                boxShadow: '0 8px 32px rgba(0,0,0,0.45), 0 0 0 1px rgba(59,130,246,0.10)',
+                padding: '12px 14px',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                onClick={(e) => { e.stopPropagation(); setSetupPromptDismissed(true); }}
+                title="Dismiss"
+                className="absolute flex items-center justify-center transition-colors"
+                style={{ top: 6, right: 6, width: 20, height: 20, borderRadius: 6, color: 'rgba(255,255,255,0.4)', background: 'transparent', cursor: 'pointer', outline: 'none', border: 'none' }}
+                onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = 'rgba(255,255,255,0.85)'; (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.08)'; }}
+                onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = 'rgba(255,255,255,0.4)'; (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
+              >
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
+              </button>
+              <div className="text-[12px] font-semibold" style={{ color: 'rgba(135,195,255,0.95)', marginBottom: 4, paddingRight: 16 }}>Complete your setup</div>
+              <div className="text-[11.5px]" style={{ color: 'rgba(255,255,255,0.62)', lineHeight: 1.5 }}>{message}</div>
+              <button
+                onClick={(e) => { e.stopPropagation(); setShowSettings(true); }}
+                className="text-[11px] font-medium transition-colors"
+                style={{ marginTop: 9, padding: '5px 12px', borderRadius: 8, background: 'rgba(59,130,246,0.9)', color: '#fff', cursor: 'pointer', outline: 'none', border: 'none' }}
+                onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = 'rgba(96,150,235,1)'; }}
+                onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = 'rgba(59,130,246,0.9)'; }}
+              >
+                Open settings
+              </button>
+            </div>
+          );
+        })()}
+
         {/* Top bar: logo + tab count + analytics (left) · gear (right) - in flow so grid doesn't overlap */}
         <div className="shrink-0 flex items-center justify-between px-4 pt-3 pb-1" style={{ zIndex: 2147483646 }}>
           <div className="flex items-center gap-3">
