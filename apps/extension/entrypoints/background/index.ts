@@ -487,10 +487,16 @@ export default defineBackground(() => {
   // are already persisted by the popup before it sends this message.
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg?.type === 'auth-complete' && msg.success) {
+      // Flag the restore as in-flight so the HUD's Workspaces row can show a
+      // "syncing…" state instead of looking empty while the fetch runs.
+      chrome.storage.local.set({ tabflow_ws_syncing: true }).catch(() => {});
       Promise.all([
         restoreKeyFromCloud().catch(() => {}),
         restoreWorkspacesFromCloud().catch(() => {}),
-      ]).then(() => broadcastUpdate());
+      ]).finally(() => {
+        chrome.storage.local.set({ tabflow_ws_syncing: false }).catch(() => {});
+        broadcastUpdate();
+      });
     }
   });
 

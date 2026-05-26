@@ -24,13 +24,33 @@ export function WorkspaceSection({ tabs, onRestore, authUser, onRequestSignIn, a
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
+  const [syncing, setSyncing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const renameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!authUser) return;
     getWorkspaces().then(setWorkspaces).catch(() => {});
+    // The cloud restore runs in the background after sign-in. Reflect its
+    // in-flight flag as a "syncing…" state, and re-read the list the moment the
+    // restored workspaces land in storage (so they appear without a reopen).
+    chrome.storage.local.get('tabflow_ws_syncing').then((r) => setSyncing(!!r.tabflow_ws_syncing)).catch(() => {});
+    const onChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area !== 'local') return;
+      if ('tabflow_workspaces' in changes) getWorkspaces().then(setWorkspaces).catch(() => {});
+      if ('tabflow_ws_syncing' in changes) setSyncing(!!changes.tabflow_ws_syncing.newValue);
+    };
+    chrome.storage.onChanged.addListener(onChange);
+    return () => chrome.storage.onChanged.removeListener(onChange);
   }, [authUser]);
+
+  // Safety net: never leave the spinner stuck if the background flag doesn't flip
+  // back (e.g. the service worker was torn down mid-restore).
+  useEffect(() => {
+    if (!syncing) return;
+    const t = setTimeout(() => setSyncing(false), 30000);
+    return () => clearTimeout(t);
+  }, [syncing]);
 
   useEffect(() => {
     if (showInput) inputRef.current?.focus();
@@ -126,6 +146,16 @@ export function WorkspaceSection({ tabs, onRestore, authUser, onRequestSignIn, a
       style={{ borderTop: '1px solid rgba(255,255,255,0.04)', background: 'rgba(0,0,0,0.18)' }}
     >
       <span className="text-[9px] text-white/20 uppercase tracking-wider shrink-0 mr-1">Workspaces</span>
+
+      {syncing && (
+        <span className="flex items-center gap-1 shrink-0 mr-1" style={{ color: 'rgba(147,210,255,0.75)' }}>
+          <span
+            className="w-2.5 h-2.5 rounded-full border border-white/20"
+            style={{ borderTopColor: 'rgba(147,210,255,0.85)', animation: 'spin 0.7s linear infinite' }}
+          />
+          <span className="text-[9px] uppercase tracking-wider">Syncing…</span>
+        </span>
+      )}
 
       {/* Workspace chips */}
       {workspaces.map((ws) => {
