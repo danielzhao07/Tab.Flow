@@ -19,11 +19,14 @@ syncRouter.get('/workspaces', async (req: Request, res: Response) => {
 });
 
 const createWorkspaceSchema = z.object({
+    id: z.string().uuid().optional(),
     name: z.string().min(1).max(255),
     tabs: z.array(z.object({
         url: z.string(),
         title: z.string(),
         faviconUrl: z.string().optional(),
+        groupTitle: z.string().optional(),
+        groupColor: z.string().optional(),
     })),
 });
 
@@ -32,8 +35,11 @@ syncRouter.post('/workspaces', async (req: Request, res: Response) => {
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
     const parsed = createWorkspaceSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+    // Honor a client-supplied id so the extension's local workspace id matches the
+    // server row - that's what lets later PATCH/DELETE target the right workspace.
     const [workspace] = await db.insert(workspaces).values({
         userId,
+        ...(parsed.data.id ? { id: parsed.data.id } : {}),
         name: parsed.data.name,
         tabs: parsed.data.tabs,
     }).returning();

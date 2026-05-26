@@ -127,6 +127,46 @@ export async function fetchSettingsFromCloud(): Promise<Record<string, unknown> 
   return data.settings ?? null;
 }
 
+// ---- Sync: workspaces ----
+interface CloudWorkspaceTab {
+  url: string;
+  title: string;
+  faviconUrl?: string;
+  groupTitle?: string;
+  groupColor?: string;
+}
+export interface CloudWorkspace {
+  id: string;
+  name: string;
+  tabs: CloudWorkspaceTab[];
+  createdAt?: string;
+}
+
+// Create a workspace in the cloud. We send the extension's local id so the
+// server row shares it (lets later update/delete target the same workspace).
+export async function pushWorkspaceToCloud(ws: { id: string; name: string; tabs: CloudWorkspaceTab[] }): Promise<void> {
+  await request('/api/sync/workspaces', {
+    method: 'POST',
+    body: JSON.stringify({ id: ws.id, name: ws.name, tabs: ws.tabs }),
+  });
+}
+
+export async function updateWorkspaceInCloud(id: string, fields: { name?: string; tabs?: CloudWorkspaceTab[] }): Promise<void> {
+  await request(`/api/sync/workspaces/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(fields),
+  });
+}
+
+export async function deleteWorkspaceFromCloud(id: string): Promise<void> {
+  await request(`/api/sync/workspaces/${id}`, { method: 'DELETE' });
+}
+
+export async function fetchWorkspacesFromCloud(): Promise<CloudWorkspace[]> {
+  const data = await request<{ workspaces: CloudWorkspace[] }>('/api/sync/workspaces');
+  return data.workspaces ?? [];
+}
+
 // ---- AI: semantic search ----
 export interface SemanticSearchResult {
   url: string;

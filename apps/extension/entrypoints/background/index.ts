@@ -1,5 +1,5 @@
 import { initializeMRU, pushToFront, updateTab, removeTab } from '@/lib/mru';
-import { getSettings } from '@/lib/settings';
+import { getSettings, restoreKeyFromCloud } from '@/lib/settings';
 import { getMRUList, setMRUList } from '@/lib/storage';
 import { recordVisit } from '@/lib/frecency';
 import { getBookmarks, addBookmark, removeBookmark } from '@/lib/bookmarks';
@@ -9,7 +9,7 @@ import { track, getDistinctId } from '@/lib/telemetry';
 import type { TabInfo } from '@/lib/types';
 
 import { getApiUrl, getDeviceId } from '@/lib/api-client';
-import { saveWorkspace, deleteWorkspace, updateWorkspace, renameWorkspace, getWorkspaces } from '@/lib/workspaces';
+import { saveWorkspace, deleteWorkspace, updateWorkspace, renameWorkspace, getWorkspaces, restoreWorkspacesFromCloud } from '@/lib/workspaces';
 import { signOut, getStoredTokens, type TokenSet } from '@/lib/auth';
 
 /** Opens the custom auth window and resolves when auth completes or is cancelled. */
@@ -479,6 +479,20 @@ export default defineBackground(() => {
   // Set on every service worker startup - MV3 workers restart frequently and
   // setUninstallURL does not persist across restarts, so onInstalled alone is not enough.
   setUninstallFeedbackURL();
+
+  // On sign-in, pull this account's saved AI key + workspaces from the cloud HERE
+  // in the background (not in the auth popup), so the popup closes instantly and a
+  // slow/cold backend can't freeze sign-in. The service worker stays alive for the
+  // in-flight fetches; the HUD reflects the restored data on its next open. Tokens
+  // are already persisted by the popup before it sends this message.
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg?.type === 'auth-complete' && msg.success) {
+      Promise.all([
+        restoreKeyFromCloud().catch(() => {}),
+        restoreWorkspacesFromCloud().catch(() => {}),
+      ]).then(() => broadcastUpdate());
+    }
+  });
 
   // Initialize MRU list on install/startup
   initializeMRU();

@@ -20,7 +20,7 @@ export const workspaces = pgTable('workspaces', {
     id: uuid('id').defaultRandom().primaryKey(),
     userId: uuid('user_id').notNull(),
     name: varchar('name', { length: 255 }).notNull(),
-    tabs: jsonb('tabs').notNull().$type<{ url: string; title: string; faviconUrl?: string }[]>(),
+    tabs: jsonb('tabs').notNull().$type<{ url: string; title: string; faviconUrl?: string; groupTitle?: string; groupColor?: string }[]>(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [

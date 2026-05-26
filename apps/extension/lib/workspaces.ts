@@ -1,3 +1,10 @@
+import {
+  pushWorkspaceToCloud,
+  updateWorkspaceInCloud,
+  deleteWorkspaceFromCloud,
+  fetchWorkspacesFromCloud,
+} from './api-client';
+
 export interface Workspace {
   id: string;
   name: string;
@@ -23,6 +30,9 @@ export async function saveWorkspace(name: string, tabs: Workspace['tabs']): Prom
   const workspaces = await getWorkspaces();
   workspaces.unshift(workspace);
   await chrome.storage.local.set({ [WORKSPACES_KEY]: workspaces });
+  // Push to the cloud so it survives uninstall/reinstall + restores on other
+  // devices when signed in. Fire-and-forget: never block the local save.
+  pushWorkspaceToCloud(workspace).catch(() => {});
   return workspace;
 }
 
@@ -32,6 +42,7 @@ export async function updateWorkspace(id: string, tabs: Workspace['tabs']): Prom
   if (idx === -1) return null;
   workspaces[idx] = { ...workspaces[idx], tabs, createdAt: Date.now() };
   await chrome.storage.local.set({ [WORKSPACES_KEY]: workspaces });
+  updateWorkspaceInCloud(id, { tabs }).catch(() => {});
   return workspaces[idx];
 }
 
@@ -41,6 +52,7 @@ export async function renameWorkspace(id: string, name: string): Promise<Workspa
   if (idx === -1) return null;
   workspaces[idx] = { ...workspaces[idx], name };
   await chrome.storage.local.set({ [WORKSPACES_KEY]: workspaces });
+  updateWorkspaceInCloud(id, { name }).catch(() => {});
   return workspaces[idx];
 }
 
@@ -48,4 +60,36 @@ export async function deleteWorkspace(id: string): Promise<void> {
   const workspaces = await getWorkspaces();
   const filtered = workspaces.filter((w) => w.id !== id);
   await chrome.storage.local.set({ [WORKSPACES_KEY]: filtered });
+  deleteWorkspaceFromCloud(id).catch(() => {});
+}
+
+/**
+ * On sign-in, restore this account's workspaces from the cloud - the fix for
+ * "uninstall + reinstall loses my workspaces." Replaces the local set with the
+ * account's cloud set (so a different account shows its own, not a leftover
+ * one). No-ops on fetch failure so a transient network/auth error never wipes
+ * local workspaces. Does NOT re-push (we just read them back).
+ */
+export async function restoreWorkspacesFromCloud(): Promise<void> {
+  let cloud;
+  try {
+    cloud = await fetchWorkspacesFromCloud();
+  } catch {
+    return; // best-effort: leave local workspaces untouched on failure
+  }
+  const restored: Workspace[] = cloud
+    .map((w) => ({
+      id: w.id,
+      name: w.name,
+      createdAt: w.createdAt ? new Date(w.createdAt).getTime() : Date.now(),
+      tabs: (w.tabs ?? []).map((t) => ({
+        title: t.title,
+        url: t.url,
+        faviconUrl: t.faviconUrl ?? '',
+        groupTitle: t.groupTitle,
+        groupColor: t.groupColor,
+      })),
+    }))
+    .sort((a, b) => b.createdAt - a.createdAt); // newest first, matching local order
+  await chrome.storage.local.set({ [WORKSPACES_KEY]: restored });
 }
