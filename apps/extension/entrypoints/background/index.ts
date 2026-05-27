@@ -1784,12 +1784,41 @@ export default defineBackground(() => {
             );
           }));
 
-          // Discard background tabs so they load on demand (like native session restore)
-          await Promise.all(
-            createdTabIds.slice(1).filter(Boolean).map((id) => chrome.tabs.discard(id!).catch(() => {}))
-          );
-
+          // Broadcast first so the HUD reflects the new window/tabs immediately,
+          // before we spend time discarding in the background.
           broadcastUpdate();
+
+          // Lazy restore (fixed): let each background tab FINISH loading, then
+          // discard it. The old bug discarded immediately, which raced the
+          // in-flight navigation from chrome.windows.create - the discard landed
+          // before the title was parsed and the load finished, leaving tabs as
+          // "Untitled" / stuck-loading. Waiting for status 'complete' means the
+          // title is captured and the page is clean before we unload it; the
+          // discarded tab keeps its title and reloads when the user clicks it.
+          // The active first tab stays loaded. 8s per-tab timeout guards against
+          // pages that never finish. Awaited so the service worker stays alive
+          // through the discards.
+          const backgroundIds = createdTabIds.slice(1).filter((id): id is number => id != null);
+          await Promise.all(backgroundIds.map(async (id) => {
+            const current = await chrome.tabs.get(id).catch(() => null);
+            if (!current) return;
+            if (current.status !== 'complete') {
+              await new Promise<void>((resolve) => {
+                const onUpdated = (tabId: number, change: chrome.tabs.TabChangeInfo) => {
+                  if (tabId !== id || change.status !== 'complete') return;
+                  cleanup();
+                  resolve();
+                };
+                const cleanup = () => {
+                  chrome.tabs.onUpdated.removeListener(onUpdated);
+                  clearTimeout(timer);
+                };
+                const timer = setTimeout(() => { cleanup(); resolve(); }, 8000);
+                chrome.tabs.onUpdated.addListener(onUpdated);
+              });
+            }
+            await chrome.tabs.discard(id).catch(() => {});
+          }));
         } catch { /* ignore */ }
         sendResponse({ success: true });
       })();
