@@ -29,7 +29,7 @@ export async function saveWorkspace(name: string, tabs: Workspace['tabs']): Prom
 
   const workspaces = await getWorkspaces();
   workspaces.unshift(workspace);
-  await chrome.storage.local.set({ [WORKSPACES_KEY]: workspaces });
+  await chrome.storage.local.set({ [WORKSPACES_KEY]: workspaces, tabflow_ws_last_local_change: Date.now() });
   // Push to the cloud so it survives uninstall/reinstall + restores on other
   // devices when signed in. Fire-and-forget: never block the local save.
   pushWorkspaceToCloud(workspace).catch(() => {});
@@ -41,7 +41,7 @@ export async function updateWorkspace(id: string, tabs: Workspace['tabs']): Prom
   const idx = workspaces.findIndex((w) => w.id === id);
   if (idx === -1) return null;
   workspaces[idx] = { ...workspaces[idx], tabs, createdAt: Date.now() };
-  await chrome.storage.local.set({ [WORKSPACES_KEY]: workspaces });
+  await chrome.storage.local.set({ [WORKSPACES_KEY]: workspaces, tabflow_ws_last_local_change: Date.now() });
   updateWorkspaceInCloud(id, { tabs }).catch(() => {});
   return workspaces[idx];
 }
@@ -51,7 +51,7 @@ export async function renameWorkspace(id: string, name: string): Promise<Workspa
   const idx = workspaces.findIndex((w) => w.id === id);
   if (idx === -1) return null;
   workspaces[idx] = { ...workspaces[idx], name };
-  await chrome.storage.local.set({ [WORKSPACES_KEY]: workspaces });
+  await chrome.storage.local.set({ [WORKSPACES_KEY]: workspaces, tabflow_ws_last_local_change: Date.now() });
   updateWorkspaceInCloud(id, { name }).catch(() => {});
   return workspaces[idx];
 }
@@ -59,7 +59,7 @@ export async function renameWorkspace(id: string, name: string): Promise<Workspa
 export async function deleteWorkspace(id: string): Promise<void> {
   const workspaces = await getWorkspaces();
   const filtered = workspaces.filter((w) => w.id !== id);
-  await chrome.storage.local.set({ [WORKSPACES_KEY]: filtered });
+  await chrome.storage.local.set({ [WORKSPACES_KEY]: filtered, tabflow_ws_last_local_change: Date.now() });
   deleteWorkspaceFromCloud(id).catch(() => {});
 }
 

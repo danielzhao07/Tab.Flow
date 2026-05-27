@@ -153,11 +153,47 @@ let hudHideTime = 0;
 // while the HUD is open, reset hudVisible to false, and then capture a screenshot
 // that includes the overlay.
 function setHudState(visible: boolean, tabId?: number): void {
+  // Cross-device sync trigger: refresh workspaces from the cloud the moment the
+  // HUD opens. Doing it here (background SW) rather than in a React effect makes
+  // it robust to component mount timing and survives the SW restarts that MV3
+  // does aggressively. Fire-and-forget; the function self-throttles and self-
+  // skips when nothing should happen (not signed in, throttled, recent local
+  // change).
+  if (visible && !hudVisible) refreshWorkspacesOnHudOpen();
   hudVisible = visible;
   hudTabId = visible ? (tabId ?? hudTabId) : undefined;
   chrome.storage.session
     .set({ tabflow_hud_visible: visible, tabflow_hud_tab_id: hudTabId ?? null })
     .catch(() => {});
+}
+
+const WS_REFRESH_THROTTLE_MS = 25_000;
+const WS_RECENT_LOCAL_CHANGE_MS = 5_000;
+let lastWsRefreshOnOpen = 0;
+
+/**
+ * Pull this account's workspaces from the cloud when the HUD opens, so a
+ * separate signed-in device picks up adds/edits/deletes from elsewhere.
+ * Uses REPLACE semantics (so deletions on another device do propagate), with
+ * a guard that skips the refresh if the user just made a local change - that
+ * way an in-flight push isn't clobbered by a stale cloud snapshot.
+ */
+async function refreshWorkspacesOnHudOpen(): Promise<void> {
+  try {
+    const tokens = await getStoredTokens();
+    if (!tokens) return; // signed-out users have no cloud copy
+    const now = Date.now();
+    if (now - lastWsRefreshOnOpen < WS_REFRESH_THROTTLE_MS) return;
+    const stored = await chrome.storage.local.get('tabflow_ws_last_local_change');
+    const lastLocal = (stored['tabflow_ws_last_local_change'] as number | undefined) ?? 0;
+    if (now - lastLocal < WS_RECENT_LOCAL_CHANGE_MS) return; // an in-flight push owns this moment
+    lastWsRefreshOnOpen = now;
+    console.log('[tabflow] refreshing workspaces from cloud on HUD open');
+    await restoreWorkspacesFromCloud();
+    console.log('[tabflow] workspaces refresh complete');
+  } catch (err) {
+    console.warn('[tabflow] workspaces refresh failed:', err);
+  }
 }
 // Double-press (Alt+Q+Q) detection - tracked in background for zero-latency timing
 let lastCommandTime = 0;
