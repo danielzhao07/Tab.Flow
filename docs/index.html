@@ -1504,7 +1504,7 @@
                     <div class="feature-visual">
                         <div class="demo-window">
                             <div class="demo-content">
-                                <video autoplay loop muted playsinline>
+                                <video id="demo-vid-4" autoplay loop muted playsinline style="object-position: left center">
                                     <source src="demo-videos/DemoVid4.mp4" type="video/mp4">
                                 </video>
                             </div>
@@ -1551,7 +1551,7 @@
                         <div class="demo-window">
 
                             <div class="demo-content">
-                                <video autoplay loop muted playsinline style="object-position: 35% center">
+                                <video id="demo-vid-6" autoplay loop muted playsinline style="object-position: 35% center">
                                     <source src="demo-videos/DemoVid6.mp4" type="video/mp4">
                                 </video>
                             </div>
@@ -1856,7 +1856,7 @@
         document.querySelectorAll('.faq-question').forEach(btn => { btn.addEventListener('click', () => { const item = btn.parentElement; const isActive = item.classList.contains('active'); document.querySelectorAll('.faq-item.active').forEach(o => { o.classList.remove('active'); o.querySelector('.faq-question').setAttribute('aria-expanded', 'false') }); if (!isActive) { item.classList.add('active'); btn.setAttribute('aria-expanded', 'true') } }) });
         document.querySelectorAll('a[href^="#"]').forEach(a => { a.addEventListener('click', e => { const t = document.querySelector(a.getAttribute('href')); if (t) { e.preventDefault(); t.scrollIntoView({ behavior: 'smooth', block: 'start' }) } }) });
     </script>
-    <script>document.querySelectorAll('video').forEach(v => { v.playbackRate = 1.5; v.addEventListener('loadedmetadata', () => { v.playbackRate = 1.5; }); });</script>
+    <script>document.querySelectorAll('video').forEach(v => { const rate = (v.id === 'demo-vid-4' || v.id === 'demo-vid-6') ? 1.25 : 1.5; v.playbackRate = rate; v.addEventListener('loadedmetadata', () => { v.playbackRate = rate; }); });</script>
 </body>
 
 </html>
