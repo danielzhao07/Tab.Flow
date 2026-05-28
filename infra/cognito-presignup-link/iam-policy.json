@@ -1,0 +1,14 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "LinkProvider",
+      "Effect": "Allow",
+      "Action": [
+        "cognito-idp:ListUsers",
+        "cognito-idp:AdminLinkProviderForUser"
+      ],
+      "Resource": "arn:aws:cognito-idp:us-east-2:410772458283:userpool/us-east-2_SqRUeMFbz"
+    }
+  ]
+}

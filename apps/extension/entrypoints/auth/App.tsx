@@ -12,11 +12,11 @@ type View = 'signin' | 'signup' | 'confirm';
 
 function formatError(msg: string): string {
   if (msg.includes('Incorrect username or password') || msg.includes('NotAuthorizedException'))
-    return 'Incorrect email or password.';
+    return 'Incorrect email or password. If you signed up with Google, use "Continue with Google" above.';
   if (msg.includes('User does not exist') || msg.includes('UserNotFoundException'))
     return 'No account found with this email.';
   if (msg.includes('User already exists') || msg.includes('UsernameExistsException'))
-    return 'An account with this email already exists. Try signing in.';
+    return 'An account with this email already exists. Try signing in or use "Continue with Google" if that\'s how you signed up.';
   if (msg.includes('Password does not conform') || msg.includes('InvalidPasswordException'))
     return 'Password must be at least 8 characters and include uppercase, lowercase, and a number.';
   if (msg.includes('CodeMismatchException') || msg.includes('Invalid verification code'))
@@ -302,14 +302,22 @@ export function App() {
       const tokenSet = await loginWithPassword(email.trim(), password);
       await completeAuth(tokenSet);
     } catch (err: any) {
-      const fmt = formatError(err.message);
-      if (fmt === '__NOT_CONFIRMED__') {
-        pendingEmail.current = email.trim();
-        pendingPassword.current = password;
-        setError('Your account isn\'t verified yet. Enter the code sent to your email.');
-        setView('confirm');
+      const msg = err.message ?? '';
+      if (msg.includes('User does not exist') || msg.includes('UserNotFoundException')) {
+        // No account yet → drop them into Create Account. The email field is shared
+        // state across both views, so it stays pre-filled automatically.
+        setView('signup');
+        setError('No account with that email yet — finish creating one below.');
       } else {
-        setError(fmt);
+        const fmt = formatError(msg);
+        if (fmt === '__NOT_CONFIRMED__') {
+          pendingEmail.current = email.trim();
+          pendingPassword.current = password;
+          setError('Your account isn\'t verified yet. Enter the code sent to your email.');
+          setView('confirm');
+        } else {
+          setError(fmt);
+        }
       }
     } finally {
       setLoading(false);
@@ -328,7 +336,16 @@ export function App() {
       pendingPassword.current = password;
       setView('confirm');
     } catch (err: any) {
-      setError(formatError(err.message));
+      const msg = err.message ?? '';
+      if (msg.includes('registered with Google')) {
+        // The PreSignUp Lambda blocked this because a Google identity already
+        // exists for this email — bounce them to Sign in where the Google
+        // button is right there and email is already filled.
+        setView('signin');
+        setError('An account already exists for this email. Use "Continue with Google" to sign in.');
+      } else {
+        setError(formatError(msg));
+      }
     } finally {
       setLoading(false);
     }
@@ -459,6 +476,10 @@ export function App() {
                         <span style={{ color: 'rgba(147,210,255,0.82)', fontWeight: 600 }}>
                           {pendingEmail.current}
                         </span>
+                      </div>
+                      <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.32)', marginTop: 6 }}>
+                        Don't see it? Check your{' '}
+                        <strong style={{ color: 'rgba(255,255,255,0.5)' }}>spam folder</strong>, then resend below.
                       </div>
                     </div>
 
