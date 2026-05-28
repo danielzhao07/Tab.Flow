@@ -52,7 +52,7 @@ to www, and email image proxies don't always follow redirects):
         </a>
       </td></tr>
       <tr><td align="center" style="padding:6px 40px 0;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:26px;font-weight:800;color:#ffffff;letter-spacing:-0.5px;">tab.flow</td></tr>
-      <tr><td align="center" style="padding:6px 40px 0;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:rgba(255,255,255,0.32);letter-spacing:0.01em;">Your intelligent tab manager</td></tr>
+      <tr><td align="center" style="padding:6px 40px 0;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:13px;color:rgba(255,255,255,0.32);letter-spacing:0.01em;">Browse in flow state</td></tr>
       <tr><td align="center" style="padding:30px 40px 0;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:rgba(255,255,255,0.62);">
         Welcome! Enter the code below in the<br>extension to finish setting up your account.
       </td></tr>
@@ -66,7 +66,12 @@ to www, and email image proxies don't always follow redirects):
         <a href="https://tabflow.tech" target="_blank" style="display:inline-block;padding:13px 32px;background:#2b7de9;color:#ffffff;text-decoration:none;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-weight:600;font-size:14px;border-radius:8px;letter-spacing:0.02em;">Visit tab.flow</a>
       </td></tr>
     </table>
-    <div style="max-width:480px;margin:18px auto 0;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:11px;color:rgba(255,255,255,0.22);letter-spacing:0.04em;">© tab.flow · <a href="https://tabflow.tech" target="_blank" style="color:rgba(255,255,255,0.4);text-decoration:underline;">tabflow.tech</a></div>
+    <div style="max-width:480px;margin:18px auto 0;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:12px;text-align:center;">
+      <a href="https://www.linkedin.com/in/daniel--zhao" target="_blank" style="color:rgba(255,255,255,0.5);text-decoration:none;margin:0 10px;">LinkedIn</a>
+      <span style="color:rgba(255,255,255,0.18);">·</span>
+      <a href="https://x.com/danielzhao2007" target="_blank" style="color:rgba(255,255,255,0.5);text-decoration:none;margin:0 10px;">X</a>
+    </div>
+    <div style="max-width:480px;margin:8px auto 0;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:11px;color:rgba(255,255,255,0.22);letter-spacing:0.04em;text-align:center;">© tab.flow · <a href="https://tabflow.tech" target="_blank" style="color:rgba(255,255,255,0.4);text-decoration:underline;">tabflow.tech</a></div>
   </td></tr>
 </table>
 ```

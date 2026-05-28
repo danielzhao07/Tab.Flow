@@ -6,6 +6,13 @@ export default defineConfig({
     name: 'tab.flow',
     description: 'Stop losing your tabs. tab.flow gives you a stunning visual grid, an AI tab assistant, and instant control. Just press Alt+Q.',
     version: '1.0.3',
+    // Pinned public key from the published Chrome Web Store .crx so the local
+    // unpacked build computes the SAME extension ID as production. Without this,
+    // chrome.identity.getRedirectURL() differs between dev and prod, and Google
+    // sign-in can "work locally but break in the store" (the prod redirect URL
+    // wouldn't match what's registered in Cognito). Extracted via
+    // scripts/extract-crx-key.mjs and verified to hash to hhkfojjoebmllkgfkbdhkginkjiaphie.
+    key: 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqhNMln7ewwYsuV6pgjGIQ74gJZljfs0wE26O2SY7iwr3rd3bfgLMxqZ6HXp7tVpUDJYyz+5cFJt5/8kzrCtsqsfYU13AL4qRjpy+GVIHjgHy5MEQMVTdxiBIVUWKw1aN4NAUURDzFoFA+Cuvv8bnPTxl5IZS2YDA74bbVevTe7yWOhgtGaq9DIWl7O27csX0clRAKWBO3iEAZfYWK9aWhw4vXT4lCUxkeGOp81t+58zn05Dzge3xDs+2lx8IlnQgq+Guwk0AJO0CjywBod4iYGVha1M9lHQmFu942DhlY3V0THEO/EGOkUPXJu2t3uWXFPh8FrGs3FyA3c6L6E1dkQIDAQAB',
     icons: {
       '16': 'icon-16.png',
       '32': 'icon-32.png',

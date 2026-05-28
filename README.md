@@ -26,7 +26,6 @@
   <img src="https://img.shields.io/badge/PostgreSQL-Neon-4169E1?logo=postgresql&logoColor=white" alt="Neon PostgreSQL" />
   <img src="https://img.shields.io/badge/AI-Cerebras_gpt--oss--120B-FF6B35" alt="Cerebras gpt-oss-120B" />
   <img src="https://img.shields.io/badge/AWS-Cognito%20%7C%20S3-FF9900?logo=amazonaws&logoColor=white" alt="AWS" />
-  <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" />
 </p>
 
 <p align="center">
@@ -331,4 +330,4 @@ pnpm dev:all
 
 ## License
 
-[MIT](LICENSE) © 2026 Daniel Zhao
+© 2026 Daniel Zhao. All rights reserved. This source is proprietary — not licensed for redistribution, modification, or use without written permission.

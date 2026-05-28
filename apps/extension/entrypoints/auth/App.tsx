@@ -442,7 +442,7 @@ export function App() {
                   tab.flow
                 </div>
                 <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.28)', marginTop: 5, marginBottom: 24, letterSpacing: '0.01em' }}>
-                  {view === 'confirm' ? 'Check your email for a code' : 'Your intelligent tab manager'}
+                  {view === 'confirm' ? 'Check your email for a code' : 'Browse in flow state'}
                 </div>
 
                 {/* Tab switcher - only show on sign in/up views */}
@@ -635,6 +635,11 @@ export function App() {
 
           <div style={{ textAlign: 'center', marginTop: 20, fontSize: 11, color: 'rgba(255,255,255,0.13)', fontFamily: 'Inter, sans-serif' }}>
             Free · No credit card required
+          </div>
+          <div style={{ textAlign: 'center', marginTop: 10, fontSize: 10, fontFamily: 'Inter, sans-serif' }}>
+            <a href="https://www.linkedin.com/in/daniel--zhao" target="_blank" rel="noopener" style={{ color: 'rgba(255,255,255,0.25)', textDecoration: 'none', margin: '0 8px' }}>LinkedIn</a>
+            <span style={{ color: 'rgba(255,255,255,0.13)' }}>·</span>
+            <a href="https://x.com/danielzhao2007" target="_blank" rel="noopener" style={{ color: 'rgba(255,255,255,0.25)', textDecoration: 'none', margin: '0 8px' }}>X</a>
           </div>
         </div>
       </div>

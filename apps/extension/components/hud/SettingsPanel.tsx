@@ -398,8 +398,10 @@ export function SettingsPanel({
           width: 284,
           maxHeight: 'calc(100vh - 80px)',
           background: 'rgba(16, 16, 28, 0.94)',
-          border: '1px solid rgba(255,255,255,0.08)',
-          boxShadow: '0 20px 60px rgba(0,0,0,0.7), 0 0 0 1px rgba(255,255,255,0.04)',
+          borderTop: '1px solid rgba(255,255,255,0.08)',
+          borderLeft: '1px solid rgba(255,255,255,0.08)',
+          borderRight: '1px solid rgba(255,255,255,0.08)',
+          boxShadow: '0 20px 60px rgba(0,0,0,0.7)',
           backdropFilter: 'blur(28px)',
         }}
       >
@@ -485,7 +487,7 @@ export function SettingsPanel({
                   className="w-32 h-32 object-contain mb-3"
                 />
                 <span className="text-[15px] font-semibold text-white/90 tracking-tight">tab.flow</span>
-                <span className="text-[11px] text-white/35 mt-0.5">Your intelligent tab manager</span>
+                <span className="text-[11px] text-white/35 mt-0.5">Browse in flow state</span>
               </div>
 
               {/* Feature list */}
@@ -714,6 +716,37 @@ export function SettingsPanel({
                 })()}
               </>
             )}
+
+            {/* Founder credit + socials — divider above only (separating
+                from Performance section), no divider below. */}
+            <div
+              className="mt-auto pt-3 flex items-center justify-center gap-2 text-[9px]"
+              style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}
+            >
+              <span
+                style={{ color: 'rgba(255,255,255,0.4)', fontStyle: 'italic' }}
+              >
+                Made by Daniel Zhao
+              </span>
+              <span style={{ color: 'rgba(255,255,255,0.18)' }}>·</span>
+              <a
+                href="https://www.linkedin.com/in/daniel--zhao"
+                target="_blank"
+                rel="noopener"
+                style={{ color: 'rgba(255,255,255,0.45)', textDecoration: 'none' }}
+              >
+                LinkedIn
+              </a>
+              <span style={{ color: 'rgba(255,255,255,0.18)' }}>·</span>
+              <a
+                href="https://x.com/danielzhao2007"
+                target="_blank"
+                rel="noopener"
+                style={{ color: 'rgba(255,255,255,0.45)', textDecoration: 'none' }}
+              >
+                X
+              </a>
+            </div>
           </div>
 
         </div>
