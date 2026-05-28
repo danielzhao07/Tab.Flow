@@ -27,7 +27,7 @@ async function cognitoApi(target: string, body: object): Promise<any> {
     method: 'POST',
     headers: {
       'Content-Type': 'application/x-amz-json-1.1',
-      'X-Amz-Target': `AmazonCognitoIdentityProvider.${target}`,
+      'X-Amz-Target': `AWSCognitoIdentityProviderService.${target}`,
     },
     body: JSON.stringify(body),
   });
