@@ -86,7 +86,7 @@ https://github.com/user-attachments/assets/e2f31015-b7b6-4a8f-9764-ff76c44cc7d2
 
 tab.flow spots patterns in your browsing and suggests smart groups automatically. One click to organize, with brand aware colors that make sense at a glance.
 
-https://github.com/user-attachments/assets/39fa300b-2aec-47fa-a12f-cfd45b21d2e2
+https://github.com/user-attachments/assets/4676981a-d175-4e00-93f5-71c52951a84e
 
 ---
 
@@ -102,7 +102,7 @@ https://github.com/user-attachments/assets/429336e1-a907-4907-be46-16db6d463a2e
 
 Type `>` to access powerful commands instantly. Close duplicates, sort tabs, pin groups, and more. Full keyboard navigation keeps you in the flow.
 
-https://github.com/user-attachments/assets/d3026008-fcb8-4142-b2c2-44158597da4e
+https://github.com/user-attachments/assets/8cfb74dc-8403-4454-8bed-badef74d0f22
 
 ---
 
