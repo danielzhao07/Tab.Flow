@@ -129,17 +129,15 @@ https://github.com/user-attachments/assets/8cfb74dc-8403-4454-8bed-badef74d0f22
 | **postgres.js 3** | PostgreSQL driver (SSL for Neon serverless) |
 | **Zod** | Runtime request validation |
 | **express-jwt + jwks-rsa** | AWS Cognito JWT verification via JWKS rotation |
-| **Google Gemini** | `gemini-embedding-001` for 768 dim tab embeddings |
 
 ### Infrastructure
 
 | Service | Purpose |
 |---|---|
-| **Neon** | Serverless PostgreSQL for workspaces, bookmarks, notes, analytics, and settings |
+| **Neon** | Serverless PostgreSQL for workspaces, bookmarks, notes, and settings sync |
 | **AWS Cognito** | OAuth 2.0 Authorization Code + PKCE authentication |
 | **AWS S3** | Tab thumbnail storage with presigned URLs |
 | **Cerebras** | gpt-oss-120B inference for the AI tab assistant (Groq llama-3.3-70b as silent fallback) |
-| **Google Gemini** | Embedding model for server side semantic search |
 
 ---
 
@@ -188,11 +186,11 @@ https://github.com/user-attachments/assets/8cfb74dc-8403-4454-8bed-badef74d0f22
 - Dual bookmark system: local tab.flow bookmarks plus Chrome native bookmarks via `chrome.bookmarks` API
 - Star badge on bookmarked tabs, toggle via Ctrl+B or context menu with folder creation
 
-### Analytics & Frecency
-- Passive visit tracking that records URL, domain, title, and focus duration on every tab switch
-- Top 3 visited domains shown in the HUD's top bar with brand name mapping for 50+ sites
-- Frecency scoring (frequency x recency with 24 hour half life) for sort mode and fallback analytics
-- Click a domain to jump to a matching tab, or open it
+### Today Bar & Frecency
+- "Today" bar in the HUD shows the top 3 domains from your currently open tabs, ranked by Chrome's `tab.lastAccessed`. Pure local computation, no data leaves the device.
+- Brand name mapping for 50+ sites turns raw domains into readable labels ("docs.google.com" → "Google Docs")
+- Click a domain to jump to a matching open tab, or open it in a new one
+- Local frecency scoring (frequency x recency with 24 hour half life) used as a sort mode in the grid. Stored in `chrome.storage.local` only.
 
 ### Multi Window Management
 - Window strip shows all open windows with active tab favicon, title, tab count, and current window indicator
@@ -296,7 +294,7 @@ pnpm build
 
 ```bash
 cp apps/api/.env.example apps/api/.env
-# Edit .env with your Neon DATABASE_URL, Cognito, S3, Gemini keys
+# Edit .env with your Neon DATABASE_URL, Cognito, and S3 keys
 
 cd apps/api && npx drizzle-kit push && cd ../..
 pnpm dev:api

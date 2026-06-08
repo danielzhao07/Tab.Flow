@@ -6,7 +6,6 @@ import { searchTabs } from '@/lib/fuse-search';
 import { getSettings } from '@/lib/settings';
 import { getFrecencyMap, computeScore } from '@/lib/frecency';
 import type { TabBookmark } from '@/lib/bookmarks';
-import { semanticSearch } from '@/lib/api-client';
 
 export interface OtherWindow {
   windowId: number;
@@ -98,9 +97,6 @@ export interface HudState {
   loading: boolean;
   setLoading: Dispatch<SetStateAction<boolean>>;
 
-  // AI semantic search
-  aiSearchLoading: boolean;
-
   // Thumbnails
   thumbnails: Map<number, string>;
   setThumbnails: Dispatch<SetStateAction<Map<number, string>>>;
@@ -161,8 +157,6 @@ export function useHudState(): HudState {
   const [loading, setLoading] = useState(true);
   const pendingExtensionCloseIdsRef = useRef<Set<number>>(new Set());
   const [toasts, setToasts] = useState<ToastData[]>([]);
-  const [aiSearchResults, setAiSearchResults] = useState<TabInfo[] | null>(null);
-  const [aiSearchLoading, setAiSearchLoading] = useState(false);
 
   const addToast = useCallback((message: string, type: 'error' | 'success' | 'info' = 'info') => {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -284,47 +278,7 @@ export function useHudState(): HudState {
     ? sortedTabs
     : searchTabs(sortedTabs, query, settings?.searchThreshold, notesMap.size > 0 ? notesMap : undefined, duplicateUrls);
 
-  // AI semantic search: auto-triggers as fallback when local search returns < 3 results
-  // and the query is at least 3 characters. Debounced by 500ms to avoid spamming the API.
-  useEffect(() => {
-    const searchQuery = query.trim();
-    // Only trigger semantic fallback when local results are sparse
-    if (!searchQuery || searchQuery.length < 3 || isCommandMode || localResults.length >= 3) {
-      setAiSearchResults(null);
-      setAiSearchLoading(false);
-      return;
-    }
-    setAiSearchLoading(true);
-    const timer = setTimeout(() => {
-      semanticSearch(searchQuery)
-        .then((results) => {
-          // Match semantic results against currently open tabs by URL
-          const resultUrls = new Set(results.map((r) => r.url));
-          const matched = tabs.filter((t) => resultUrls.has(t.url));
-          // Sort matched tabs by the similarity order from the API
-          const urlOrder = new Map(results.map((r, i) => [r.url, i]));
-          matched.sort((a, b) => (urlOrder.get(a.url) ?? 999) - (urlOrder.get(b.url) ?? 999));
-          setAiSearchResults(matched.length > 0 ? matched : null);
-          setAiSearchLoading(false);
-        })
-        .catch(() => {
-          setAiSearchResults(null);
-          setAiSearchLoading(false);
-        });
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [query, tabs, localResults.length, isCommandMode]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Merge: show local results, and if semantic search found extras, append them
-  const filteredTabs = (() => {
-    if (aiSearchResults && aiSearchResults.length > 0) {
-      // Combine: local results first, then AI results not already in local
-      const localIds = new Set(localResults.map((t) => t.tabId));
-      const extras = aiSearchResults.filter((t) => !localIds.has(t.tabId));
-      return [...localResults, ...extras];
-    }
-    return localResults;
-  })();
+  const filteredTabs = localResults;
 
   const groupFilteredTabs = groupFilter.size > 0
     ? filteredTabs.filter((t) => t.groupId != null && groupFilter.has(t.groupId))
@@ -358,7 +312,6 @@ export function useHudState(): HudState {
     isCommandMode, commandQuery,
     fetchTabs, fetchRecentTabs, loadUndoStack,
     loading, setLoading,
-    aiSearchLoading,
     pendingExtensionCloseIdsRef,
     toasts, setToasts, addToast,
   };

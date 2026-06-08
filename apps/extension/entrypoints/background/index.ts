@@ -199,10 +199,6 @@ async function refreshWorkspacesOnHudOpen(): Promise<void> {
 let lastCommandTime = 0;
 let pendingToggleId = 0;
 
-// Analytics: track focus time per tab
-let activeTabFocusStart = Date.now();
-let activeTabMeta: { tabId: number; url: string; domain: string; title: string } | null = null;
-
 // Groq token usage - persisted to storage, auto-resets on new calendar day
 let groqUsageData = { prompt: 0, completion: 0, total: 0, date: '' };
 
@@ -296,10 +292,6 @@ function parseGroqError(body: string, status: number, headers?: Headers): string
   return `AI error (${status}). Check your API key in settings.`;
 }
 
-function getDomainFromUrl(url: string): string {
-  try { return new URL(url).hostname.replace('www.', ''); } catch { return ''; }
-}
-
 /**
  * Inject the content script into a tab and wait for its 'content-script-ready' signal.
  * Returns true if injection + ready succeeded, false otherwise.
@@ -334,20 +326,6 @@ async function injectAndWaitForReady(tabId: number, timeoutMs = 3000): Promise<b
     }
   });
 }
-
-/** Send tab visit analytics to the API (fire and forget) */
-async function reportVisit(url: string, domain: string, title: string, durationMs: number) {
-  if (!url || !domain || durationMs < 1000) return; // ignore very short visits
-  try {
-    const [apiUrl, deviceId] = await Promise.all([getApiUrl(), getDeviceId()]);
-    fetch(`${apiUrl}/api/analytics/visit`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-device-id': deviceId },
-      body: JSON.stringify({ url, domain, title, durationMs }),
-    }).catch(() => {}); // silent fail if API down
-  } catch { /* ignore */ }
-}
-
 
 /** Recursively collect all URL bookmarks from Chrome's bookmark tree */
 function collectChromeBookmarks(nodes: chrome.bookmarks.BookmarkTreeNode[]): { url: string; title: string }[] {
@@ -581,27 +559,14 @@ export default defineBackground(() => {
     }
   });
 
-  // Track tab activation (MRU ordering + frecency + thumbnail capture + analytics)
+  // Track tab activation (MRU ordering + local frecency + thumbnail capture)
   chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
-    // Record duration for the tab we're leaving
-    if (activeTabMeta) {
-      const durationMs = Date.now() - activeTabFocusStart;
-      reportVisit(activeTabMeta.url, activeTabMeta.domain, activeTabMeta.title, durationMs);
-    }
-
     await pushToFront(tabId, windowId);
     try {
       const tab = await chrome.tabs.get(tabId);
       if (tab.url) {
+        // Local-only frecency score for in-grid ranking. No network call.
         recordVisit(tab.url);
-        // Start tracking new tab
-        activeTabFocusStart = Date.now();
-        activeTabMeta = {
-          tabId,
-          url: tab.url,
-          domain: getDomainFromUrl(tab.url),
-          title: tab.title || '',
-        };
       }
     } catch { /* tab may not exist */ }
     broadcastUpdate();

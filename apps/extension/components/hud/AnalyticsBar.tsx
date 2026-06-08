@@ -1,8 +1,4 @@
-import { useState, useEffect } from 'react';
-import { getTopDomains, type DomainStat } from '@/lib/api-client';
 import type { TabInfo } from '@/lib/types';
-
-interface LocalDomainStat { domain: string; }
 
 interface AnalyticsBarProps {
   tabs?: TabInfo[];
@@ -108,13 +104,8 @@ function findTabForDomain(domain: string, tabs: TabInfo[]): TabInfo | undefined 
 }
 
 export function AnalyticsBar({ tabs = [], onSwitch }: AnalyticsBarProps) {
-  const [domains, setDomains] = useState<DomainStat[]>([]);
-
-  useEffect(() => {
-    getTopDomains(3).then(setDomains).catch(() => {});
-  }, []);
-
-  // Local: deduplicate open tabs by domain, sort by lastAccessed descending (most recently visited today)
+  // Deduplicate open tabs by domain, sort by lastAccessed descending (most recently visited today).
+  // Pure local computation against Chrome's tab.lastAccessed - no data leaves the device.
   const todayStart = new Date().setHours(0, 0, 0, 0);
   const domainMap = new Map<string, number>(); // domain -> best lastAccessed
   for (const tab of tabs) {
@@ -131,15 +122,9 @@ export function AnalyticsBar({ tabs = [], onSwitch }: AnalyticsBarProps) {
     .slice(0, 3)
     .map(([domain]) => ({ domain }));
 
-  // Filter out blocked domains from cloud results too
-  const cleanDomains = domains.filter((d) => !BLOCKED_DOMAINS.has(d.domain));
-  const showCloud = cleanDomains.length > 0;
-  const showLocal = !showCloud && localDomains.length > 0;
-  if (!showCloud && !showLocal) return null;
+  if (localDomains.length === 0) return null;
 
-  const items = showCloud
-    ? cleanDomains.map((d) => ({ key: d.domain, label: labelForDomain(d.domain, tabs) }))
-    : localDomains.map((d) => ({ key: d.domain, label: labelForDomain(d.domain, tabs) }));
+  const items = localDomains.map((d) => ({ key: d.domain, label: labelForDomain(d.domain, tabs) }));
 
   return (
     <div className="flex items-center gap-2 overflow-hidden flex-nowrap">

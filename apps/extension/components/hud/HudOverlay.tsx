@@ -803,7 +803,6 @@ export function HudOverlay() {
             query={aiMode ? aiQuery : s.query}
             onQueryChange={aiMode ? setAiQuery : s.setQuery}
             isAiMode={aiMode}
-            isAiSearching={s.aiSearchLoading}
             onAiClick={() => { setAiMode((p) => !p); setAiQuery(''); }}
             onAiSubmit={handleAiSubmit}
             promptHistory={promptHistoryRef.current}

@@ -5,7 +5,7 @@ export default defineConfig({
   manifest: {
     name: 'tab.flow - Tab Manager & AI Assistant',
     description: 'Browse in flow state. A visual tab grid & AI assistant for instant control. Press Alt+Q to never lose a tab again.',
-    version: '1.0.3',
+    version: '1.0.4',
     // Pinned public key from the published Chrome Web Store .crx so the local
     // unpacked build computes the SAME extension ID as production. Without this,
     // chrome.identity.getRedirectURL() differs between dev and prod, and Google

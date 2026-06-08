@@ -42,27 +42,6 @@ export async function checkHealth(): Promise<boolean> {
   }
 }
 
-// ---- Analytics: record a tab visit ----
-export async function recordVisit(url: string, domain: string, durationMs: number, title?: string): Promise<void> {
-  await request('/api/analytics/visit', {
-    method: 'POST',
-    body: JSON.stringify({ url, domain, durationMs, title }),
-  });
-}
-
-// ---- Analytics: top domains ----
-export interface DomainStat {
-  domain: string;
-  total_visits: number;
-  total_duration_ms: number;
-  unique_pages: number;
-}
-
-export async function getTopDomains(limit = 5): Promise<DomainStat[]> {
-  const data = await request<{ domains: DomainStat[] }>(`/api/analytics/top-domains?limit=${limit}`);
-  return data.domains;
-}
-
 // ---- Sync: workspaces ----
 export interface Workspace {
   id: string;
@@ -167,18 +146,3 @@ export async function fetchWorkspacesFromCloud(): Promise<CloudWorkspace[]> {
   return data.workspaces ?? [];
 }
 
-// ---- AI: semantic search ----
-export interface SemanticSearchResult {
-  url: string;
-  title: string;
-  similarity: number;
-  contentSummary?: string;
-}
-
-export async function semanticSearch(query: string, limit = 10): Promise<SemanticSearchResult[]> {
-  const data = await request<{ results: SemanticSearchResult[] }>('/api/ai/search', {
-    method: 'POST',
-    body: JSON.stringify({ query, limit }),
-  });
-  return data.results;
-}
