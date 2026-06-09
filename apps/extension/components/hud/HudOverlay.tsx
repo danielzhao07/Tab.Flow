@@ -22,6 +22,7 @@ import { getStoredTokens, type TokenSet } from '@/lib/auth';
 import { markReactReady, hideLoadingOverlay } from '@/lib/hud-bridge';
 import { AiAgentPanel, AiThinkingBar } from './AiAgentPanel';
 import { WelcomeOnboarding } from './WelcomeOnboarding';
+import { ReviewPrompt } from './ReviewPrompt';
 import type { AgentResult, AgentAction } from '@/lib/agent';
 import type { TabInfo } from '@/lib/types';
 import { DragProvider } from '@/lib/hooks/useDragContext';
@@ -37,6 +38,7 @@ export function HudOverlay() {
   const [showSettings, setShowSettings] = useState(false);
   const [setupPromptDismissed, setSetupPromptDismissed] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
+  const [showReview, setShowReview] = useState(false);
   const [searchFocusSignal, setSearchFocusSignal] = useState(0);
   const [aiMode, setAiMode] = useState(false);
   const [aiQuery, setAiQuery] = useState('');
@@ -65,12 +67,74 @@ export function HudOverlay() {
     s.setSelectedIndex(0);
   }, [s.query]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Re-check the welcome flag every time the HUD opens, not just on mount. The
+  // HudOverlay component is mounted once per page (at content-script inject
+  // time) and never unmounts, so a [] effect would only sample storage at that
+  // moment. That meant tabs which were already open when the user completed
+  // the tour on a different tab still had showWelcome=true cached, and the
+  // tour reappeared the next time Alt+Q was pressed there.
+  //
+  // We also use this open event to: (a) bump a local "HUD opens" counter, and
+  // (b) decide whether to show the review prompt. Everything stays in
+  // chrome.storage.local; no data leaves the device.
   useEffect(() => {
+    if (!s.visible) return;
     track('hud.opened');
-    // First-ever HUD open: show the welcome onboarding widget.
-    chrome.storage.local.get('tabflow_welcome_seen').then((r) => {
-      if (!r.tabflow_welcome_seen) setShowWelcome(true);
+    // Show review when EITHER of these is met:
+    //   - 24 HUD opens AND signed in AND Cerebras key saved (engaged user
+    //     who's fully set up), OR
+    //   - ~3 days since first use (gave it time to form an opinion).
+    //
+    // Privacy note for the Chrome Web Store reviewer: every value read here
+    // (`tabflow_hud_open_count`, `tabflow_first_use_ts`,
+    // `tabflow_review_dismissed`, `tabflow_review_snoozed_until`, plus the
+    // local-only `authUser` / `groqApiKey` state) lives exclusively in
+    // chrome.storage.local. None of it leaves the device. The only outbound
+    // action from this flow is the user-initiated click on the "Rate on Web
+    // Store" button, which calls chrome.tabs.create with the public CWS
+    // listing URL. No browsing data, no analytics, no server pings.
+    const REVIEW_POWER_USER_OPENS = 24;
+    const REVIEW_DAYS_THRESHOLD = 3;
+    chrome.storage.local.get([
+      'tabflow_welcome_seen',
+      'tabflow_hud_open_count',
+      'tabflow_first_use_ts',
+      'tabflow_review_dismissed',
+      'tabflow_review_snoozed_until',
+    ]).then((r) => {
+      setShowWelcome(!r.tabflow_welcome_seen);
+
+      const now = Date.now();
+      const nextCount = ((r.tabflow_hud_open_count as number | undefined) ?? 0) + 1;
+      const updates: Record<string, unknown> = { tabflow_hud_open_count: nextCount };
+      if (!r.tabflow_first_use_ts) updates.tabflow_first_use_ts = now;
+      chrome.storage.local.set(updates).catch(() => {});
+
+      // Review eligibility: tour finished + threshold opens + threshold days +
+      // not previously dismissed + not currently snoozed.
+      if (!r.tabflow_welcome_seen) return;
+      if (r.tabflow_review_dismissed) return;
+      const snoozedUntil = r.tabflow_review_snoozed_until as number | undefined;
+      if (snoozedUntil && snoozedUntil > now) return;
+      const firstUseTs = (r.tabflow_first_use_ts as number | undefined) ?? now;
+      const daysSinceFirst = (now - firstUseTs) / (24 * 60 * 60 * 1000);
+      const isPowerUser =
+        nextCount >= REVIEW_POWER_USER_OPENS && !!authUser && !!s.settings?.groqApiKey;
+      if (isPowerUser || daysSinceFirst >= REVIEW_DAYS_THRESHOLD) {
+        setShowReview(true);
+      }
     }).catch(() => {});
+  }, [s.visible]);
+
+  // Cross-tab sync: when the tour is finished on any tab and welcome_seen flips
+  // to true, immediately hide the tour on every other open tab.
+  useEffect(() => {
+    const onChange = (changes: { [k: string]: chrome.storage.StorageChange }, area: string) => {
+      if (area !== 'local') return;
+      if (changes.tabflow_welcome_seen?.newValue) setShowWelcome(false);
+    };
+    chrome.storage.onChanged.addListener(onChange);
+    return () => chrome.storage.onChanged.removeListener(onChange);
   }, []);
 
   // Poll tab list every 750ms while HUD is visible - catches external closes/creates
@@ -628,7 +692,20 @@ export function HudOverlay() {
             signedIn={!!authUser}
             searchQuery={s.query}
             onCloseHud={s.hide}
+            hasKey={!!s.settings?.groqApiKey}
+            aiMode={aiMode}
           />
+        )}
+
+        {/* Review prompt: shows once the user is past onboarding (welcome tour
+            finished + threshold opens or days). Doesn't require sign-in or a
+            Cerebras key - many users run heuristically without either and we
+            still want their reviews. All eligibility state lives in
+            chrome.storage.local - nothing is sent anywhere; the only outbound
+            action is the user-initiated click that opens the Chrome Web Store
+            listing. */}
+        {showReview && !showWelcome && !showSettings && (
+          <ReviewPrompt onClose={() => setShowReview(false)} />
         )}
 
         {/* Top bar: logo + tab count + analytics (left) · gear (right) - in flow so grid doesn't overlap */}

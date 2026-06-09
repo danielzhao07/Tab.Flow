@@ -46,7 +46,7 @@ function GroqKeyCard({ value, onSave }: { value: string; onSave: (key: string) =
   if (status === 'valid' && !editing) {
     const masked = input.slice(0, 7) + '••••••' + input.slice(-4);
     return (
-      <div className="flex items-center justify-between gap-2 mt-1.5">
+      <div data-tabflow-tour-target="api-key-input cerebras-button" className="flex items-center justify-between gap-2 mt-1.5">
         <div className="flex items-center gap-2 min-w-0">
           <span
             className="block shrink-0 rounded-full"
@@ -449,7 +449,7 @@ export function SettingsPanel({
 
           {/* Account section */}
           {authUser ? (
-            <div className="py-2.5" style={DIVIDER}>
+            <div data-tabflow-tour-target="signin-button" className="py-2.5" style={DIVIDER}>
               <SectionHeader>Account</SectionHeader>
               <div className="flex items-center justify-between gap-2 mt-1.5">
                 <div className="flex items-center gap-2 min-w-0">
@@ -720,7 +720,7 @@ export function SettingsPanel({
               </>
             )}
 
-            {/* Founder credit + socials — divider above only (separating
+            {/* Founder credit + socials. Divider above only (separating
                 from Performance section), no divider below. */}
             <div
               className="mt-auto pt-3 flex items-center justify-center gap-2 text-[9px]"

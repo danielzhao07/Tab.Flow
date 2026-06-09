@@ -12,6 +12,10 @@ interface WelcomeOnboardingProps {
   searchQuery?: string;
   /** Hide the HUD without dismissing the tour - used when sending the user to cloud.cerebras.ai. */
   onCloseHud?: () => void;
+  /** Whether the user has saved a Cerebras API key. Used to auto-advance the paste-key step. */
+  hasKey?: boolean;
+  /** Whether the user has activated AI mode (@ pressed). Used to reveal the top AI warning bar. */
+  aiMode?: boolean;
 }
 
 interface SpotlightRect { top: number; left: number; width: number; height: number; }
@@ -37,7 +41,7 @@ function buildSteps(signedIn: boolean): StepDef[] {
   }
   steps.push({ id: 'get-key', target: 'cerebras-button', side: 'left-of-target', pad: 10, needsSettings: true, cardWidth: 360 });
   steps.push({ id: 'paste-key', target: 'api-key-input', side: 'left-of-target', pad: 10, needsSettings: true, cardWidth: 360 });
-  steps.push({ id: 'try-it', target: 'searchbar', side: 'above-target', pad: 5, needsSettings: false, cardWidth: 460 });
+  steps.push({ id: 'try-it', target: 'searchbar', side: 'above-target', pad: 14, needsSettings: false, cardWidth: 460 });
   steps.push({ id: 'start-flowing', target: null, side: 'center', pad: 0, needsSettings: false, cardWidth: 440 });
   return steps;
 }
@@ -60,18 +64,35 @@ function scrollTargetIntoView(targetEl: HTMLElement) {
   if (Math.abs(delta) > 4) scrollContainer.scrollTop += delta;
 }
 
-export function WelcomeOnboarding({ onDismiss, onSettingsToggle, onFocusSearch, signedIn, searchQuery, onCloseHud }: WelcomeOnboardingProps) {
+export function WelcomeOnboarding({ onDismiss, onSettingsToggle, onFocusSearch, signedIn, searchQuery, onCloseHud, hasKey, aiMode }: WelcomeOnboardingProps) {
   const steps = useMemo(() => buildSteps(signedIn), [signedIn]);
   const totalSteps = steps.length;
-  const [stepIndex, setStepIndex] = useState(0);
+
+  // Track the active step by ID, not index. This keeps Back/Forward and resume
+  // robust against the steps array changing (e.g., sign-in completes mid-tour
+  // and the signin step drops out).
+  const [activeStepId, setActiveStepId] = useState<StepId>(steps[0].id);
+  const stepIndex = useMemo(() => {
+    const idx = steps.findIndex((s) => s.id === activeStepId);
+    return idx >= 0 ? idx : 0;
+  }, [steps, activeStepId]);
   const stepDef = steps[stepIndex];
   const stepNum = stepIndex + 1;
+
+  // If steps shrinks beneath us (e.g., user signs in mid-tour and signin step is removed),
+  // snap the active ID to a valid one.
+  useEffect(() => {
+    if (!steps.find((s) => s.id === activeStepId)) {
+      setActiveStepId(steps[Math.min(stepIndex, steps.length - 1)].id);
+    }
+  }, [steps, activeStepId, stepIndex]);
 
   const [animating, setAnimating] = useState(false);
   const [spotlight, setSpotlight] = useState<SpotlightRect | null>(null);
   const nextBtnRef = useRef<HTMLButtonElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const skipFirstSaveRef = useRef(true);
+  const lastHasKeyRef = useRef(!!hasKey);
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => setAnimating(true));
@@ -83,17 +104,32 @@ export function WelcomeOnboarding({ onDismiss, onSettingsToggle, onFocusSearch, 
   useEffect(() => {
     chrome.storage.local.get('tabflow_welcome_step_id').then((r) => {
       const savedId = r.tabflow_welcome_step_id as StepId | undefined;
-      if (!savedId) return;
-      const idx = steps.findIndex((s) => s.id === savedId);
-      if (idx >= 0) setStepIndex(idx);
+      if (savedId && steps.find((s) => s.id === savedId)) {
+        setActiveStepId(savedId);
+      }
     }).catch(() => {});
   }, [steps]);
 
-  // Persist the current step ID so we can resume after the HUD closes for any reason.
+  // Persist the active step ID so we can resume after the HUD closes for any reason.
   useEffect(() => {
     if (skipFirstSaveRef.current) { skipFirstSaveRef.current = false; return; }
-    chrome.storage.local.set({ tabflow_welcome_step_id: stepDef.id }).catch(() => {});
-  }, [stepDef.id]);
+    chrome.storage.local.set({ tabflow_welcome_step_id: activeStepId }).catch(() => {});
+  }, [activeStepId]);
+
+  // Auto-advance the moment the key transitions from missing to present while the
+  // user is on the paste-key step. (We only fire on the transition, so manual
+  // Back navigation into paste-key with a pre-existing key doesn't bounce out.)
+  useEffect(() => {
+    const prev = lastHasKeyRef.current;
+    lastHasKeyRef.current = !!hasKey;
+    if (stepDef.id !== 'paste-key') return;
+    if (prev || !hasKey) return;
+    const nextIdx = stepIndex + 1;
+    if (nextIdx >= steps.length) return;
+    // Brief delay so the user sees the valid-key feedback in settings.
+    const t = setTimeout(() => setActiveStepId(steps[nextIdx].id), 700);
+    return () => clearTimeout(t);
+  }, [hasKey, stepDef.id, stepIndex, steps]);
 
   useEffect(() => {
     if (stepDef.id === 'try-it') return;
@@ -113,14 +149,23 @@ export function WelcomeOnboarding({ onDismiss, onSettingsToggle, onFocusSearch, 
   // Measure spotlight target, scrolling it into view inside the settings panel first if needed.
   useLayoutEffect(() => {
     const target = stepDef.target;
-    if (!target) { setSpotlight(null); return; }
+    // CRITICAL: clear any stale spotlight from the previous step before we
+    // measure the new one. Without this, dim panels + card position briefly
+    // (or permanently, if the new target can't be measured) reflect the OLD
+    // target's rectangle, which is the "back gets messed up" bug.
+    setSpotlight(null);
+    if (!target) return;
 
     const root = getShadowRootOrDoc(containerRef.current);
     let cancelled = false;
     let tries = 0;
 
     const attempt = () => {
-      const el = root.querySelector(`[data-tabflow-tour-target="${target}"]`) as HTMLElement | null;
+      // Token-matching selector: lets a single DOM element advertise multiple
+      // tour-target names via a space-separated value. E.g. the valid+collapsed
+      // Groq key card carries `data-tabflow-tour-target="api-key-input cerebras-button"`
+      // so that going Back to either step after pasting still has a visible target.
+      const el = root.querySelector(`[data-tabflow-tour-target~="${target}"]`) as HTMLElement | null;
       if (!el) return false;
       const r0 = el.getBoundingClientRect();
       if (r0.width === 0 || r0.height === 0) return false;
@@ -140,7 +185,7 @@ export function WelcomeOnboarding({ onDismiss, onSettingsToggle, onFocusSearch, 
       if (attempt() || tries > 30) clearInterval(id);
     }, 60);
     return () => { cancelled = true; clearInterval(id); };
-  }, [stepIndex, stepDef.target]);
+  }, [activeStepId, stepDef.target]);
 
   // Re-measure on resize.
   useEffect(() => {
@@ -148,7 +193,7 @@ export function WelcomeOnboarding({ onDismiss, onSettingsToggle, onFocusSearch, 
       const target = stepDef.target;
       if (!target) return;
       const root = getShadowRootOrDoc(containerRef.current);
-      const el = root.querySelector(`[data-tabflow-tour-target="${target}"]`) as HTMLElement | null;
+      const el = root.querySelector(`[data-tabflow-tour-target~="${target}"]`) as HTMLElement | null;
       if (!el) return;
       const r = el.getBoundingClientRect();
       setSpotlight({ top: r.top, left: r.left, width: r.width, height: r.height });
@@ -174,8 +219,14 @@ export function WelcomeOnboarding({ onDismiss, onSettingsToggle, onFocusSearch, 
     return () => window.removeEventListener('keydown', onKey, true);
   }, [finish]);
 
-  const next = () => { if (stepIndex >= totalSteps - 1) finish(); else setStepIndex((s) => s + 1); };
-  const back = () => { if (stepIndex > 0) setStepIndex((s) => s - 1); };
+  const next = () => {
+    if (stepIndex >= totalSteps - 1) { finish(); return; }
+    setActiveStepId(steps[stepIndex + 1].id);
+  };
+  const back = () => {
+    if (stepIndex <= 0) return;
+    setActiveStepId(steps[stepIndex - 1].id);
+  };
 
   const sendBg = (msg: unknown) => chrome.runtime.sendMessage(msg).catch(() => {});
   const openShortcuts = (e: React.MouseEvent) => { e.stopPropagation(); sendBg({ type: 'open-shortcuts' }); };
@@ -219,10 +270,11 @@ export function WelcomeOnboarding({ onDismiss, onSettingsToggle, onFocusSearch, 
     return { left, top: Math.max(safeTop, top), width: cardW };
   })();
 
-  // On the try-it step, the moment the user starts typing in the search bar we
-  // drop the dim entirely so they can see filtered tabs and any in-HUD warnings
-  // (e.g. "AI needs a free Cerebras key") that appear above the grid.
-  const tryItActive = stepDef.id === 'try-it' && (searchQuery?.length ?? 0) > 0;
+  // On the try-it step, the moment the user starts typing OR enters AI mode (@)
+  // we drop the dim entirely so they can see filtered tabs and any in-HUD warnings
+  // (e.g. "AI needs a free Cerebras key" that appears at the top of the HUD when
+  // they try AI without a saved key) that would otherwise be hidden by the dim.
+  const tryItActive = stepDef.id === 'try-it' && ((searchQuery?.length ?? 0) > 0 || !!aiMode);
 
   const dimBg = animating && !tryItActive ? 'rgba(4,4,10,0.66)' : 'rgba(4,4,10,0)';
   const dimBlur = animating && !tryItActive ? 'blur(14px) saturate(160%)' : 'blur(0px)';
@@ -482,7 +534,7 @@ function StepSignIn({ stepNum, totalSteps }: { stepNum: number; totalSteps: numb
       <p style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.42)', lineHeight: 1.5 }}>
         Tap the highlighted button on the right{' '}
         <span style={{ color: '#60a5fa', fontWeight: 600 }}>→</span>{' '}
-        — or skip this and come back later.
+        or skip this and come back later.
       </p>
     </>
   );

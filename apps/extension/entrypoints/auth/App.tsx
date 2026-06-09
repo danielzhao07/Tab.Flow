@@ -307,7 +307,7 @@ export function App() {
         // No account yet → drop them into Create Account. The email field is shared
         // state across both views, so it stays pre-filled automatically.
         setView('signup');
-        setError('No account with that email yet — finish creating one below.');
+        setError('No account with that email yet. Finish creating one below.');
       } else {
         const fmt = formatError(msg);
         if (fmt === '__NOT_CONFIRMED__') {
@@ -339,7 +339,7 @@ export function App() {
       const msg = err.message ?? '';
       if (msg.includes('registered with Google')) {
         // The PreSignUp Lambda blocked this because a Google identity already
-        // exists for this email — bounce them to Sign in where the Google
+        // exists for this email. Bounce them to Sign in where the Google
         // button is right there and email is already filled.
         setView('signin');
         setError('An account already exists for this email. Use "Continue with Google" to sign in.');
