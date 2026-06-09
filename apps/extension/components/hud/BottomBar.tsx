@@ -132,6 +132,7 @@ export function BottomBar({ query, onQueryChange, isAiMode, isAiSearching, onAiC
       style={{ background: 'rgba(0,0,0,0.2)' }}
     >
       <div
+        data-tabflow-tour-target="searchbar"
         className="flex-1 flex items-center gap-2 rounded-xl border px-3 py-1.5 transition-colors"
         style={{
           background: 'rgba(255,255,255,0.05)',

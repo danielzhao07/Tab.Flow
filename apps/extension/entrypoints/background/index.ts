@@ -787,8 +787,11 @@ export default defineBackground(() => {
   // widget the storage flag flips and this stops firing forever.
   chrome.tabs.onCreated.addListener(async (tab) => {
     if (!tab.id) return;
-    const r = await chrome.storage.local.get('tabflow_welcome_seen').catch(() => ({} as any));
+    const r = await chrome.storage.local.get(['tabflow_welcome_seen', 'tabflow_welcome_step_id']).catch(() => ({} as any));
     if (r?.tabflow_welcome_seen) return;
+    // If the user is mid-tour (saved step ID exists), don't auto-open the HUD
+    // on subsequent new tabs - e.g. the cerebras signup tab they're navigating to.
+    if (r?.tabflow_welcome_step_id) return;
     const targetTabId = tab.id;
     let settled = false;
     const cleanup = () => {
@@ -1058,7 +1061,8 @@ export default defineBackground(() => {
     }
 
     if (message.type === 'open-url') {
-      chrome.tabs.create({ url: message.payload.url, active: false }).catch(() => {});
+      const active = message.payload.active === true;
+      chrome.tabs.create({ url: message.payload.url, active }).catch(() => {});
     }
 
     // chrome:// URLs cannot be opened from a content script. The HUD sends this

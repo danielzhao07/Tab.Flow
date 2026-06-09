@@ -114,6 +114,7 @@ function GroqKeyCard({ value, onSave }: { value: string; onSave: (key: string) =
         target="_blank"
         rel="noopener noreferrer"
         onClick={(e) => e.stopPropagation()}
+        data-tabflow-tour-target="cerebras-button"
         className="text-[11px] font-medium rounded-lg px-2.5 py-1.5 transition-colors text-center"
         style={{
           background: 'rgba(100,180,255,0.12)',
@@ -127,6 +128,7 @@ function GroqKeyCard({ value, onSave }: { value: string; onSave: (key: string) =
         type="password"
         value={input}
         autoFocus={editing}
+        data-tabflow-tour-target="api-key-input"
         onChange={(e) => {
           setInput(e.target.value);
           if (status === 'invalid') { setStatus('idle'); setError(null); }
@@ -430,7 +432,7 @@ export function SettingsPanel({
           </button>
         </div>
 
-        <div className="px-4 py-1 overflow-y-auto" style={{ overflowY: 'auto' }}>
+        <div data-tabflow-tour-scroll="settings" className="px-4 py-1 overflow-y-auto" style={{ overflowY: 'auto' }}>
           {/* Setup checklist - stays until BOTH sign-in and Groq key are done */}
           {settings !== null && (!authUser || !settings.groqApiKey) && (
             <div
@@ -517,6 +519,7 @@ export function SettingsPanel({
                 <button
                   onClick={onSignIn}
                   disabled={authLoading}
+                  data-tabflow-tour-target="signin-button"
                   className="w-full py-2 rounded-lg text-[12px] font-medium transition-all disabled:opacity-40"
                   style={{
                     background: authLoading ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.10)',

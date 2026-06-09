@@ -625,6 +625,9 @@ export function HudOverlay() {
             onDismiss={() => setShowWelcome(false)}
             onSettingsToggle={(show) => setShowSettings(show)}
             onFocusSearch={() => setSearchFocusSignal((n) => n + 1)}
+            signedIn={!!authUser}
+            searchQuery={s.query}
+            onCloseHud={s.hide}
           />
         )}
 
