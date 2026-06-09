@@ -780,6 +780,43 @@ export default defineBackground(() => {
     }
   });
 
+  // Onboarding auto-open: while the user hasn't seen the in-HUD welcome widget
+  // yet, automatically open the HUD on the first http(s) tab they land on
+  // (whether that's the new tab from "Start flowing" on welcome.html, or any
+  // other new tab they open during onboarding). Once they dismiss the welcome
+  // widget the storage flag flips and this stops firing forever.
+  chrome.tabs.onCreated.addListener(async (tab) => {
+    if (!tab.id) return;
+    const r = await chrome.storage.local.get('tabflow_welcome_seen').catch(() => ({} as any));
+    if (r?.tabflow_welcome_seen) return;
+    const targetTabId = tab.id;
+    let settled = false;
+    const cleanup = () => {
+      if (settled) return;
+      settled = true;
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      clearTimeout(failsafeTimer);
+    };
+    const onUpdated = (updatedTabId: number, changeInfo: chrome.tabs.TabChangeInfo, updatedTab: chrome.tabs.Tab) => {
+      if (updatedTabId !== targetTabId) return;
+      if (changeInfo.status !== 'complete') return;
+      const url = updatedTab.url || '';
+      // Content scripts only run on http(s). Skip chrome://, chrome-extension://,
+      // about:, file:, etc. - the message would fail silently anyway.
+      if (!/^https?:\/\//i.test(url)) return;
+      cleanup();
+      // Tiny delay so the content script finishes its own init before we ask it to render.
+      setTimeout(() => {
+        chrome.tabs.sendMessage(targetTabId, { type: 'toggle-hud' })
+          .then(() => setHudState(true, targetTabId))
+          .catch(() => { /* tab navigated away or closed - fine */ });
+      }, 350);
+    };
+    // 60s failsafe so we don't leak listeners if the tab never finishes loading.
+    const failsafeTimer = setTimeout(cleanup, 60_000);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+  });
+
   // Window closed - notify HUDs so they refresh window strip + tab list
   chrome.windows.onRemoved.addListener(() => {
     broadcastSpecific({ type: 'tabs-updated' });
@@ -1022,6 +1059,13 @@ export default defineBackground(() => {
 
     if (message.type === 'open-url') {
       chrome.tabs.create({ url: message.payload.url, active: false }).catch(() => {});
+    }
+
+    // chrome:// URLs cannot be opened from a content script. The HUD sends this
+    // message so the background SW (which has full extension privileges) opens
+    // chrome://extensions/shortcuts on the user's behalf.
+    if (message.type === 'open-shortcuts') {
+      chrome.tabs.create({ url: 'chrome://extensions/shortcuts', active: true }).catch(() => {});
     }
 
     if (message.type === 'close-tab') {

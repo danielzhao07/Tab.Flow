@@ -21,6 +21,7 @@ import { checkHealth } from '@/lib/api-client';
 import { getStoredTokens, type TokenSet } from '@/lib/auth';
 import { markReactReady, hideLoadingOverlay } from '@/lib/hud-bridge';
 import { AiAgentPanel, AiThinkingBar } from './AiAgentPanel';
+import { WelcomeOnboarding } from './WelcomeOnboarding';
 import type { AgentResult, AgentAction } from '@/lib/agent';
 import type { TabInfo } from '@/lib/types';
 import { DragProvider } from '@/lib/hooks/useDragContext';
@@ -35,6 +36,7 @@ export function HudOverlay() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [setupPromptDismissed, setSetupPromptDismissed] = useState(false);
+  const [showWelcome, setShowWelcome] = useState(false);
   const [aiMode, setAiMode] = useState(false);
   const [aiQuery, setAiQuery] = useState('');
   const [aiPending, setAiPending] = useState(false);
@@ -64,6 +66,10 @@ export function HudOverlay() {
 
   useEffect(() => {
     track('hud.opened');
+    // First-ever HUD open: show the welcome onboarding widget.
+    chrome.storage.local.get('tabflow_welcome_seen').then((r) => {
+      if (!r.tabflow_welcome_seen) setShowWelcome(true);
+    }).catch(() => {});
   }, []);
 
   // Poll tab list every 750ms while HUD is visible - catches external closes/creates
@@ -612,6 +618,10 @@ export function HudOverlay() {
             </div>
           );
         })()}
+
+        {showWelcome && (
+          <WelcomeOnboarding onDismiss={() => setShowWelcome(false)} />
+        )}
 
         {/* Top bar: logo + tab count + analytics (left) · gear (right) - in flow so grid doesn't overlap */}
         <div className="shrink-0 flex items-center justify-between px-4 pt-3 pb-1" style={{ zIndex: 2147483646 }}>

@@ -1,9 +1,32 @@
-// Welcome page interactivity: the "Sign in / Create account" button.
+// Welcome page interactivity: the "Sign in / Create account" button + the
+// "Change shortcut" link.
 // Extension pages can use chrome.* APIs, so this triggers the same Cognito
 // sign-in flow the in-HUD settings panel uses.
 
 const signinNote = document.getElementById('signin-note');
 const signinBtn = document.getElementById('signin-btn') as HTMLButtonElement | null;
+const openShortcutsBtn = document.getElementById('open-shortcuts') as HTMLButtonElement | null;
+const startFlowingBtn = document.getElementById('start-flowing-btn') as HTMLAnchorElement | null;
+
+openShortcutsBtn?.addEventListener('click', () => {
+  chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+});
+
+// "Start flowing": open google.com in a fresh foreground tab and close
+// welcome.html. The background's onCreated listener picks up the new tab and
+// auto-opens the HUD on it (gated by tabflow_welcome_seen, so it only fires
+// during first-install onboarding).
+startFlowingBtn?.addEventListener('click', async (e) => {
+  e.preventDefault();
+  try {
+    await chrome.tabs.create({ url: 'https://www.google.com', active: true });
+    const current = await chrome.tabs.getCurrent();
+    if (current?.id) chrome.tabs.remove(current.id);
+  } catch {
+    // Fall back to direct navigation if the chrome API fails for any reason.
+    window.location.href = 'https://www.google.com';
+  }
+});
 
 /** Replace the sign-in panel with a confirmation once the user is signed in. */
 function showSignedIn(email?: string): void {
