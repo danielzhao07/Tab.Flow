@@ -27,7 +27,7 @@ export default defineConfig({
         '128': 'icon-128.png',
       },
     },
-    permissions: ['tabs', 'activeTab', 'storage', 'favicon', 'sessions', 'tabGroups', 'alarms', 'identity', 'bookmarks', 'scripting', 'notifications'],
+    permissions: ['tabs', 'storage', 'sessions', 'tabGroups', 'alarms', 'identity', 'bookmarks', 'scripting', 'notifications'],
     host_permissions: ['<all_urls>'],
     web_accessible_resources: [
       { resources: ['TabFlowV4.png', 'icon-16.png', 'icon-32.png', 'icon-48.png', 'icon-128.png'], matches: ['<all_urls>'] },

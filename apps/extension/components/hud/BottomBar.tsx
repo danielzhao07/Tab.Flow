@@ -83,6 +83,10 @@ export function BottomBar({ query, onQueryChange, isAiMode, isAiSearching, onAiC
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     historyIdxRef.current = -1;
     const val = e.target.value;
+    // Typing exactly "@" toggles AI mode in BOTH directions: from search → AI,
+    // and from AI back to search. Only fires when the input value is JUST "@"
+    // (i.e. the very first character), so "@" mid-prompt stays as a literal
+    // character.
     if (val === '@' && onAiClick) {
       onAiClick();
       onQueryChange('');

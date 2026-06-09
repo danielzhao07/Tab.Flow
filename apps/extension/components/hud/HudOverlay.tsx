@@ -576,9 +576,13 @@ export function HudOverlay() {
       chrome.runtime.sendMessage({ type: 'get-windows' }).then((windowsRes) => {
         if (windowsRes?.windows) s.setOtherWindows(windowsRes.windows);
       }).catch(() => {});
+      // Clear the agent panel after a beat so it doesn't linger, but DO NOT
+      // drop AI mode here. If the user is already typing their next prompt
+      // when this timer fires (very common - they're fast), force-exiting AI
+      // mode would yank them mid-typing into the regular search bar. They can
+      // exit AI mode explicitly via the @ button or Esc.
       setTimeout(() => {
         setAgentResult(null);
-        setAiMode(false);
       }, 2500);
     } catch {
       aiExecutingRef.current = false;
