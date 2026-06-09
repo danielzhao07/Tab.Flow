@@ -37,6 +37,7 @@ export function HudOverlay() {
   const [showSettings, setShowSettings] = useState(false);
   const [setupPromptDismissed, setSetupPromptDismissed] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
+  const [searchFocusSignal, setSearchFocusSignal] = useState(0);
   const [aiMode, setAiMode] = useState(false);
   const [aiQuery, setAiQuery] = useState('');
   const [aiPending, setAiPending] = useState(false);
@@ -620,7 +621,11 @@ export function HudOverlay() {
         })()}
 
         {showWelcome && (
-          <WelcomeOnboarding onDismiss={() => setShowWelcome(false)} />
+          <WelcomeOnboarding
+            onDismiss={() => setShowWelcome(false)}
+            onSettingsToggle={(show) => setShowSettings(show)}
+            onFocusSearch={() => setSearchFocusSignal((n) => n + 1)}
+          />
         )}
 
         {/* Top bar: logo + tab count + analytics (left) · gear (right) - in flow so grid doesn't overlap */}
@@ -816,6 +821,7 @@ export function HudOverlay() {
             onAiClick={() => { setAiMode((p) => !p); setAiQuery(''); }}
             onAiSubmit={handleAiSubmit}
             promptHistory={promptHistoryRef.current}
+            focusSignal={searchFocusSignal}
           />
         </div>
       </div>

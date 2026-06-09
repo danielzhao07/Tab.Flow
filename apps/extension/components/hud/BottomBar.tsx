@@ -27,9 +27,11 @@ interface BottomBarProps {
   onAiClick?: () => void;
   onAiSubmit?: (query: string) => void;
   promptHistory?: string[];
+  /** Increment to programmatically re-focus the search input (e.g. from the welcome tour). */
+  focusSignal?: number;
 }
 
-export function BottomBar({ query, onQueryChange, isAiMode, isAiSearching, onAiClick, onAiSubmit, promptHistory }: BottomBarProps) {
+export function BottomBar({ query, onQueryChange, isAiMode, isAiSearching, onAiClick, onAiSubmit, promptHistory, focusSignal }: BottomBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const historyIdxRef = useRef(-1);
   const savedInputRef = useRef('');
@@ -45,6 +47,12 @@ export function BottomBar({ query, onQueryChange, isAiMode, isAiSearching, onAiC
   useEffect(() => {
     requestAnimationFrame(() => { inputRef.current?.focus(); });
   }, [isAiMode]);
+
+  // External focus trigger from the welcome tour (skips first render).
+  useEffect(() => {
+    if (focusSignal === undefined || focusSignal === 0) return;
+    requestAnimationFrame(() => { inputRef.current?.focus(); });
+  }, [focusSignal]);
 
   useEffect(() => {
     historyIdxRef.current = -1;
