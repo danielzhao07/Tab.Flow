@@ -541,9 +541,17 @@ export default defineBackground(() => {
       track('extension.installed', { version: chrome.runtime.getManifest().version }).catch(() => {});
       // Open welcome page
       chrome.tabs.create({ url: chrome.runtime.getURL('/welcome.html') });
-      const existing = await getStoredTokens();
-      if (!existing) {
-        openAuthWindow().catch(() => {}); // user may cancel - that's fine
+      // DORMANT: auto sign-in popup on first install. Disabled because forcing
+      // an account window in the first five seconds contradicts the zero-setup
+      // pitch and is exactly the kind of friction that cost us users — sign-in
+      // stays one click away on the welcome page and in Settings. Flip the
+      // flag to re-enable the old behavior.
+      const AUTO_SIGNIN_ON_INSTALL = false;
+      if (AUTO_SIGNIN_ON_INSTALL) {
+        const existing = await getStoredTokens();
+        if (!existing) {
+          openAuthWindow().catch(() => {}); // user may cancel - that's fine
+        }
       }
     }
 

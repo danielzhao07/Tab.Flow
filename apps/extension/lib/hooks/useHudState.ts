@@ -206,10 +206,23 @@ export function useHudState(): HudState {
     }, 120);
   }, []);
 
+  // Signature of the last applied tab list. The HUD polls get-tabs every 750ms
+  // while open; without this guard every poll delivered a NEW array reference,
+  // re-rendering the entire grid (all N cards) even when nothing changed — a
+  // constant CPU drain that hit slow machines hardest. Stringify-compare is
+  // ~1ms even for hundreds of tabs, far cheaper than the wasted render.
+  const lastTabsJsonRef = useRef<string>('');
+
   const fetchTabs = useCallback(async () => {
     try {
       const response = await chrome.runtime.sendMessage({ type: 'get-tabs' });
-      if (response?.tabs) setTabs(response.tabs);
+      if (response?.tabs) {
+        const json = JSON.stringify(response.tabs);
+        if (json !== lastTabsJsonRef.current) {
+          lastTabsJsonRef.current = json;
+          setTabs(response.tabs);
+        }
+      }
       if (response?.currentWindowId) setCurrentWindowId(response.currentWindowId);
     } finally {
       setLoading(false);

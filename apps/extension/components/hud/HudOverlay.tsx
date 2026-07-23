@@ -748,8 +748,22 @@ export function HudOverlay() {
           </ErrorBoundary>
         )}
 
-        {/* Tab grid - floats directly on backdrop */}
-        <div className="flex-1 min-h-0 overflow-hidden px-6 pb-2">
+        {/* Tab grid - floats directly on backdrop. The width cap + centering
+            live HERE (not on the whole panel) so the top/bottom bars and all
+            fixed-position overlays keep their original full-viewport anchoring.
+            Responsive side insets give the grid breathing room on small laptops;
+            the max width stops card sprawl on ultrawide monitors. */}
+        <div
+          className="flex-1 min-h-0 overflow-hidden pb-2 w-full"
+          style={{
+            maxWidth: 1500,
+            marginLeft: 'auto',
+            marginRight: 'auto',
+            paddingLeft: 'clamp(20px, 3.5vw, 48px)',
+            paddingRight: 'clamp(20px, 3.5vw, 48px)',
+            paddingTop: 'clamp(4px, 1vh, 12px)',
+          }}
+        >
           {s.isCommandMode ? (
             <ErrorBoundary section="CommandPalette">
               <CommandPalette
