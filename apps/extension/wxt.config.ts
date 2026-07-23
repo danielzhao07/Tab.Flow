@@ -3,7 +3,7 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
-    name: 'tab.flow - Visual Tab Manager',
+    name: 'tab.flow - Visual Tab Manager & AI Assistant',
     description: 'Visual tab grid + AI assistant to organize, search, and manage all your tabs instantly. Press Alt+Q to never lose a tab again.',
     version: '1.0.5',
     // Pinned public key from the published Chrome Web Store .crx so the local
