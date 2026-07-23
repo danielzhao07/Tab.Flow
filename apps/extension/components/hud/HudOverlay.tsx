@@ -29,6 +29,13 @@ import { DragProvider } from '@/lib/hooks/useDragContext';
 import { track } from '@/lib/telemetry';
 import { ErrorBoundary } from './ErrorBoundary';
 
+// Above this many open tabs the HUD switches to a lightweight "fast mode":
+// plain favicon+title rows, no per-card thumbnails/animations, and no backdrop
+// blur. This is what keeps the HUD openable on slower machines with 100s of tabs.
+// Based on TOTAL open tabs (not the filtered result) so the look stays stable
+// while the user types a search.
+const FAST_MODE_TAB_THRESHOLD = 60;
+
 export function HudOverlay() {
   const s = useHudState();
   const a = useTabActions(s);
@@ -36,7 +43,6 @@ export function HudOverlay() {
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [setupPromptDismissed, setSetupPromptDismissed] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
   const [showReview, setShowReview] = useState(false);
   const [searchFocusSignal, setSearchFocusSignal] = useState(0);
@@ -120,7 +126,10 @@ export function HudOverlay() {
       const daysSinceFirst = (now - firstUseTs) / (24 * 60 * 60 * 1000);
       const isPowerUser =
         nextCount >= REVIEW_POWER_USER_OPENS && !!authUser && !!s.settings?.groqApiKey;
-      if (isPowerUser || daysSinceFirst >= REVIEW_DAYS_THRESHOLD) {
+      // The days-based path also requires a floor of real usage — asking a user
+      // who opened the HUD twice to rate us reads as begging and hurts retention.
+      const MIN_OPENS_FOR_DAYS_PATH = 8;
+      if (isPowerUser || (daysSinceFirst >= REVIEW_DAYS_THRESHOLD && nextCount >= MIN_OPENS_FOR_DAYS_PATH)) {
         setShowReview(true);
       }
     }).catch(() => {});
@@ -602,14 +611,18 @@ export function HudOverlay() {
 
   if (!s.visible) return null;
 
+  const fastMode = s.tabs.length > FAST_MODE_TAB_THRESHOLD;
+
   return (
     <DragProvider>
     <div
       className="fixed inset-0 flex flex-col"
       style={{
         zIndex: 2147483647,
-        backgroundColor: s.animatingIn ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0)',
-        backdropFilter: s.animatingIn ? 'blur(28px) saturate(180%)' : 'blur(0px)',
+        backgroundColor: s.animatingIn ? 'rgba(0,0,0,0.5)' : 'rgba(0,0,0,0)',
+        // blur(28px) over the whole viewport was a major cause of slow opens on
+        // weak GPUs. Dropped to a light blur, and disabled entirely in fast mode.
+        backdropFilter: s.animatingIn && !fastMode ? 'blur(12px) saturate(160%)' : 'blur(0px)',
         transition: 'background-color 120ms ease-out, backdrop-filter 120ms ease-out',
       }}
       onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
@@ -638,67 +651,13 @@ export function HudOverlay() {
           transition: 'opacity 120ms ease-out, transform 120ms ease-out',
         }}
       >
-        {/* Setup prompt (top-right): nudge to finish whatever's missing - sign-in,
-            AI key, or both. Dismissable; hidden once setup is complete or the
-            settings panel is open. */}
-        {(() => {
-          const needsSignIn = !authUser;
-          const needsKey = !s.settings?.groqApiKey;
-          if (showSettings || setupPromptDismissed || (!needsSignIn && !needsKey)) return null;
-          const message = needsSignIn && needsKey
-            ? 'Sign in or create an account, and add your Cerebras key to unlock the AI assistant.'
-            : needsSignIn
-              ? 'Sign in or create an account to sync your tabs, workspaces, and settings across devices.'
-              : 'Add your free Cerebras key to unlock the AI assistant.';
-          return (
-            <div
-              className="absolute"
-              style={{
-                top: 52, right: 16, zIndex: 2147483647, width: 300,
-                background: 'rgba(20,28,46,0.97)',
-                border: '1px solid rgba(59,130,246,0.4)',
-                borderRadius: 12,
-                boxShadow: '0 8px 32px rgba(0,0,0,0.45), 0 0 0 1px rgba(59,130,246,0.10)',
-                padding: '12px 14px',
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <button
-                onClick={(e) => { e.stopPropagation(); setSetupPromptDismissed(true); }}
-                title="Dismiss"
-                className="absolute flex items-center justify-center transition-colors"
-                style={{ top: 6, right: 6, width: 20, height: 20, borderRadius: 6, color: 'rgba(255,255,255,0.4)', background: 'transparent', cursor: 'pointer', outline: 'none', border: 'none' }}
-                onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.color = 'rgba(255,255,255,0.85)'; (e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.08)'; }}
-                onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.color = 'rgba(255,255,255,0.4)'; (e.currentTarget as HTMLElement).style.background = 'transparent'; }}
-              >
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
-              </button>
-              <div className="text-[12px] font-semibold" style={{ color: 'rgba(135,195,255,0.95)', marginBottom: 4, paddingRight: 16 }}>Complete your setup</div>
-              <div className="text-[11.5px]" style={{ color: 'rgba(255,255,255,0.62)', lineHeight: 1.5 }}>{message}</div>
-              <button
-                onClick={(e) => { e.stopPropagation(); setShowSettings(true); }}
-                className="text-[11px] font-medium transition-colors"
-                style={{ marginTop: 9, padding: '5px 12px', borderRadius: 8, background: 'rgba(59,130,246,0.9)', color: '#fff', cursor: 'pointer', outline: 'none', border: 'none' }}
-                onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = 'rgba(96,150,235,1)'; }}
-                onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = 'rgba(59,130,246,0.9)'; }}
-              >
-                Open settings
-              </button>
-            </div>
-          );
-        })()}
+        {/* The old auto-appearing "Complete your setup" popup was removed: AI is
+            optional, so nagging every open to sign in / add a key contradicted the
+            zero-setup core. AI stays discoverable via the @ button, and the first
+            AI use without a key opens Settings on demand (see handleAiSubmit). */}
 
         {showWelcome && (
-          <WelcomeOnboarding
-            onDismiss={() => setShowWelcome(false)}
-            onSettingsToggle={(show) => setShowSettings(show)}
-            onFocusSearch={() => setSearchFocusSignal((n) => n + 1)}
-            signedIn={!!authUser}
-            searchQuery={s.query}
-            onCloseHud={s.hide}
-            hasKey={!!s.settings?.groqApiKey}
-            aiMode={aiMode}
-          />
+          <WelcomeOnboarding onDismiss={() => setShowWelcome(false)} />
         )}
 
         {/* Review prompt: shows once the user is past onboarding (welcome tour
@@ -737,17 +696,13 @@ export function HudOverlay() {
               }
               setShowSettings((p) => !p);
             }}
-            className={`relative w-8 h-8 rounded-xl flex items-center justify-center transition-colors${
-              (!authUser || !s.settings?.groqApiKey) && !showSettings ? ' tabflow-gear-glow' : ''
-            }`}
+            className="relative w-8 h-8 rounded-xl flex items-center justify-center transition-colors"
             style={{
               background: showSettings ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.06)',
               border: '1px solid rgba(255,255,255,0.10)',
               color: showSettings ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.35)',
             }}
-            title={(!authUser || !s.settings?.groqApiKey)
-              ? 'Finish setup: sign in and add your Cerebras key'
-              : 'Settings'}
+            title="Settings"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75}
@@ -755,16 +710,6 @@ export function HudOverlay() {
               />
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
             </svg>
-            {/* Setup reminder: sign in + Groq key not done yet */}
-            {!showSettings && (!authUser || !s.settings?.groqApiKey) && (
-              <span
-                className="absolute tabflow-setup-dot"
-                style={{
-                  top: -3, right: -3, width: 10, height: 10, borderRadius: '50%',
-                  background: '#38bdf8',
-                }}
-              />
-            )}
           </button>
         </div>
 
@@ -838,6 +783,7 @@ export function HudOverlay() {
             <ErrorBoundary section="TabGrid">
               <TabGrid
                 tabs={s.displayTabs}
+                fastMode={fastMode}
                 selectedIndex={s.selectedIndex}
                 selectedTabs={s.selectedTabs}
                 bookmarkedUrls={s.bookmarkedUrls}

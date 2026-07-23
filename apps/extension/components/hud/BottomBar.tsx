@@ -173,8 +173,8 @@ export function BottomBar({ query, onQueryChange, isAiMode, isAiSearching, onAiC
             onKeyDown={handleKeyDown}
             placeholder={isAiMode ? 'Ask flow anything…' : ''}
             aria-label={isAiMode ? "AI prompt input" : "Search tabs"}
-            className="bg-transparent text-[13px] leading-none placeholder-white/20 outline-none"
-            style={{ color: isAiMode ? 'rgba(200,190,255,0.85)' : 'rgba(255,255,255,0.7)', width: '100%', height: 20, display: 'flex', alignItems: 'center' }}
+            className="bg-transparent leading-none placeholder-white/20 outline-none"
+            style={{ color: isAiMode ? 'rgba(200,190,255,0.85)' : 'rgba(255,255,255,0.7)', width: '100%', height: 20, display: 'flex', alignItems: 'center', fontSize: 'clamp(12px, 1.1vw, 13px)' }}
             {...(!isAiMode ? { 'data-hud-search': 'true' } : {})}
           />
           {/* Rotating hint - only shown when idle in normal search mode */}
@@ -192,7 +192,7 @@ export function BottomBar({ query, onQueryChange, isAiMode, isAiSearching, onAiC
             >
               <span
                 style={{
-                  fontSize: 13,
+                  fontSize: 'clamp(12px, 1.1vw, 13px)',
                   color: 'rgba(255,255,255,0.28)',
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',

@@ -1847,6 +1847,34 @@ export default defineBackground(() => {
       });
     }
 
+    // Optional `notifications` permission management. The HUD runs as a content
+    // script, where chrome.permissions is NOT available — so the Settings toggle
+    // proxies through here. The user's click transfers transient activation
+    // across sendMessage, which lets the service worker call permissions.request.
+    if (message.type === 'notifications-permission') {
+      (async () => {
+        const action: string = message.payload?.action;
+        try {
+          if (action === 'check') {
+            const granted = await chrome.permissions.contains({ permissions: ['notifications'] });
+            sendResponse({ granted });
+          } else if (action === 'request') {
+            const granted = await chrome.permissions.request({ permissions: ['notifications'] });
+            sendResponse({ granted });
+          } else if (action === 'remove') {
+            await chrome.permissions.remove({ permissions: ['notifications'] });
+            sendResponse({ granted: false });
+          } else {
+            sendResponse({ granted: false, error: 'unknown action' });
+          }
+        } catch (e) {
+          // e.g. gesture didn't transfer — report un-granted rather than breaking the toggle
+          sendResponse({ granted: false, error: String(e) });
+        }
+      })();
+      return true;
+    }
+
     // Fetch og:image fallback previews for the given tabIds (or all tabs if omitted)
     if (message.type === 'fetch-og-images') {
       (async () => {
@@ -2466,18 +2494,24 @@ export default defineBackground(() => {
         const prev = (stored.tabflow_suspend_stats as { totalSuspended?: number } | undefined)?.totalSuspended ?? 0;
         await chrome.storage.local.set({ tabflow_suspend_stats: { totalSuspended: prev + discarded } });
       } catch { /* ignore */ }
-      try {
-        const notifId = `tabflow-suspend-${Date.now()}`;
-        chrome.notifications.create(notifId, {
-          type: 'basic',
-          iconUrl: chrome.runtime.getURL('icon-128.png'),
-          title: 'tab.flow',
-          message: `Suspended ${discarded} inactive tab${discarded === 1 ? '' : 's'} to free up memory`,
-          priority: 0,
-        });
-        // Auto-dismiss after 5s so it doesn't linger.
-        setTimeout(() => chrome.notifications.clear(notifId), 5000);
-      } catch { /* notifications unavailable */ }
+      // `notifications` is an OPTIONAL permission (see wxt.config.ts). The API
+      // namespace only exists once the user has granted it via the Settings
+      // toggle, so guard before touching it — otherwise this throws on every
+      // suspend for users who never opted in.
+      if (chrome.notifications) {
+        try {
+          const notifId = `tabflow-suspend-${Date.now()}`;
+          chrome.notifications.create(notifId, {
+            type: 'basic',
+            iconUrl: chrome.runtime.getURL('icon-128.png'),
+            title: 'tab.flow',
+            message: `Suspended ${discarded} inactive tab${discarded === 1 ? '' : 's'} to free up memory`,
+            priority: 0,
+          });
+          // Auto-dismiss after 5s so it doesn't linger.
+          setTimeout(() => chrome.notifications.clear(notifId), 5000);
+        } catch { /* notifications unavailable */ }
+      }
     }
     return { discarded, eligible, checked: mruList.length, thresholdMinutes };
   }

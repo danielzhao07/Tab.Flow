@@ -241,6 +241,48 @@ function Toggle({
   );
 }
 
+/**
+ * Toggle for the OPTIONAL `notifications` permission (see wxt.config.ts). It is
+ * NOT a stored setting — its on/off state IS whether Chrome has granted the
+ * permission. The HUD runs as a content script where chrome.permissions is not
+ * available, so all calls proxy through the background service worker; the
+ * user's click transfers transient activation across sendMessage, satisfying
+ * Chrome's user-gesture requirement for permissions.request(). Keeping this
+ * permission optional (granted only here) is what prevents the install-time
+ * "Display notifications" warning that, when it was a required permission in
+ * 1.0.2, auto-disabled the extension for everyone.
+ */
+function SuspendNotifyToggle() {
+  const [granted, setGranted] = useState(false);
+
+  useEffect(() => {
+    chrome.runtime.sendMessage({ type: 'notifications-permission', payload: { action: 'check' } })
+      .then((res) => setGranted(!!res?.granted))
+      .catch(() => {});
+  }, []);
+
+  const toggle = async (v: boolean) => {
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: 'notifications-permission',
+        payload: { action: v ? 'request' : 'remove' },
+      });
+      setGranted(!!res?.granted);
+    } catch {
+      /* background unavailable — leave state as-is */
+    }
+  };
+
+  return (
+    <Toggle
+      label="Notify me when tabs are suspended"
+      description="Brief desktop notification — asks for permission the first time"
+      checked={granted}
+      onChange={toggle}
+    />
+  );
+}
+
 function SectionHeader({ children }: { children: string }) {
   return (
     <div className="text-[10px] text-white/35 uppercase tracking-widest mb-1 mt-1">
@@ -433,16 +475,18 @@ export function SettingsPanel({
         </div>
 
         <div data-tabflow-tour-scroll="settings" className="px-4 py-1 overflow-y-auto" style={{ overflowY: 'auto' }}>
-          {/* Setup checklist - stays until BOTH sign-in and Groq key are done */}
+          {/* Optional extras. The grid + search work fully without either of
+              these, so this is framed as opt-in unlocks, NOT required setup. */}
           {settings !== null && (!authUser || !settings.groqApiKey) && (
             <div
               className="mt-2 mb-1 rounded-lg px-3 py-2.5"
               style={{ background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.22)' }}
             >
-              <div className="text-[11px] font-semibold text-white/85 mb-2">Finish setting up tab.flow</div>
+              <div className="text-[11px] font-semibold text-white/85 mb-0.5">Optional extras</div>
+              <div className="text-[10px] text-white/40 mb-2">tab.flow already works — these just add more.</div>
               <div className="flex flex-col gap-1.5">
-                <SetupItem done={!!authUser} label="Sign in to your account" />
-                <SetupItem done={!!settings.groqApiKey} label="Add your Cerebras key to unlock AI" />
+                <SetupItem done={!!authUser} label="Sign in to sync across devices" />
+                <SetupItem done={!!settings.groqApiKey} label="Add a Cerebras key to unlock AI" />
               </div>
             </div>
           )}
@@ -717,6 +761,7 @@ export function SettingsPanel({
                     </div>
                   );
                 })()}
+                {settings.autoSuspend && <SuspendNotifyToggle />}
               </>
             )}
 

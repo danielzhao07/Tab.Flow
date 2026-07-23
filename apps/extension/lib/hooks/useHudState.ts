@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useRef, useEffect, type Dispatch, type SetStateAction } from 'react';
+import { useState, useCallback, useMemo, useDeferredValue, useRef, useEffect, type Dispatch, type SetStateAction } from 'react';
 import type { ToastData } from '@/components/hud/Toast';
 import type { TabInfo, RecentTab, UndoRecord } from '@/lib/types';
 import type { TabFlowSettings } from '@/lib/settings';
@@ -273,10 +273,21 @@ export function useHudState(): HudState {
   const isCommandMode = query.startsWith('>');
   const commandQuery = isCommandMode ? query.slice(1).trim() : '';
 
-  // Compute local Fuse.js results for use in the fallback check below
-  const localResults = !query || isCommandMode
-    ? sortedTabs
-    : searchTabs(sortedTabs, query, settings?.searchThreshold, notesMap.size > 0 ? notesMap : undefined, duplicateUrls);
+  // Filter against a DEFERRED copy of the query so keystrokes paint immediately
+  // and the (potentially expensive) Fuse search runs in a low-priority pass.
+  // Memoized so it only re-runs when an actual input changes, not on every
+  // unrelated re-render — critical with hundreds of tabs.
+  const deferredQuery = useDeferredValue(query);
+  const localResults = useMemo(() => {
+    if (!deferredQuery || deferredQuery.startsWith('>')) return sortedTabs;
+    return searchTabs(
+      sortedTabs,
+      deferredQuery,
+      settings?.searchThreshold,
+      notesMap.size > 0 ? notesMap : undefined,
+      duplicateUrls,
+    );
+  }, [deferredQuery, sortedTabs, settings?.searchThreshold, notesMap, duplicateUrls]);
 
   const filteredTabs = localResults;
 

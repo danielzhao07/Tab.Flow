@@ -47,6 +47,14 @@ function getDomain(url: string): string {
   }
 }
 
+// Cache the built Fuse index across calls. Building the index walks every tab,
+// so rebuilding it on each keystroke is the dominant search cost with many tabs.
+// We can safely reuse it whenever the underlying tab list, notes, and threshold
+// are unchanged AND no structured filter (is:/domain:/group:) narrowed the set.
+let fuseCache:
+  | { tabs: TabInfo[]; notesMap?: Map<string, string>; threshold: number; fuse: Fuse<SearchableTab> }
+  | null = null;
+
 export function searchTabs(
   tabs: TabInfo[],
   query: string,
@@ -88,28 +96,44 @@ export function searchTabs(
   // If no text query remaining, return filtered results
   if (!text) return filtered;
 
-  // Fuzzy search on the filtered set
-  const searchable: SearchableTab[] = notesMap
-    ? filtered.map((t) => ({ ...t, note: notesMap.get(t.url) || '' }))
-    : filtered;
+  // The set fed to Fuse only equals the full tab list when no structured filter
+  // narrowed it; only then is the cached index valid.
+  const noStructuredFilter = filtered === tabs;
 
-  const keys = notesMap
-    ? [
-        { name: 'title', weight: 0.6 },
-        { name: 'url', weight: 0.2 },
-        { name: 'note', weight: 0.2 },
-      ]
-    : [
-        { name: 'title', weight: 0.7 },
-        { name: 'url', weight: 0.3 },
-      ];
+  let fuse: Fuse<SearchableTab>;
+  if (
+    noStructuredFilter &&
+    fuseCache &&
+    fuseCache.tabs === tabs &&
+    fuseCache.notesMap === notesMap &&
+    fuseCache.threshold === threshold
+  ) {
+    fuse = fuseCache.fuse;
+  } else {
+    const searchable: SearchableTab[] = notesMap
+      ? filtered.map((t) => ({ ...t, note: notesMap.get(t.url) || '' }))
+      : filtered;
 
-  const fuse = new Fuse(searchable, {
-    keys,
-    threshold,
-    includeScore: true,
-    shouldSort: true,
-  });
+    const keys = notesMap
+      ? [
+          { name: 'title', weight: 0.6 },
+          { name: 'url', weight: 0.2 },
+          { name: 'note', weight: 0.2 },
+        ]
+      : [
+          { name: 'title', weight: 0.7 },
+          { name: 'url', weight: 0.3 },
+        ];
+
+    fuse = new Fuse(searchable, {
+      keys,
+      threshold,
+      includeScore: true,
+      shouldSort: true,
+    });
+
+    if (noStructuredFilter) fuseCache = { tabs, notesMap, threshold, fuse };
+  }
 
   return fuse.search(text).map((result) => result.item);
 }

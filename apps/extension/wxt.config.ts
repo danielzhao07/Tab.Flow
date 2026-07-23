@@ -3,9 +3,9 @@ import { defineConfig } from 'wxt';
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifest: {
-    name: 'tab.flow - Tab Manager & AI Assistant',
-    description: 'Browse in flow state. A visual tab grid & AI assistant for instant control. Press Alt+Q to never lose a tab again.',
-    version: '1.0.4',
+    name: 'tab.flow - Visual Tab Manager',
+    description: 'Visual tab grid + AI assistant to organize, search, and manage all your tabs instantly. Press Alt+Q to never lose a tab again.',
+    version: '1.0.5',
     // Pinned public key from the published Chrome Web Store .crx so the local
     // unpacked build computes the SAME extension ID as production. Without this,
     // chrome.identity.getRedirectURL() differs between dev and prod, and Google
@@ -27,7 +27,13 @@ export default defineConfig({
         '128': 'icon-128.png',
       },
     },
-    permissions: ['tabs', 'storage', 'sessions', 'tabGroups', 'alarms', 'identity', 'bookmarks', 'scripting', 'notifications'],
+    permissions: ['tabs', 'storage', 'sessions', 'tabGroups', 'alarms', 'identity', 'bookmarks', 'scripting'],
+    // `notifications` is OPTIONAL, not a required permission. Requiring it (as 1.0.2
+    // did) adds a "Display notifications" install-time warning, and Chrome DISABLES
+    // the extension for every existing user on update until they manually re-enable
+    // it — most never do. Optional permissions never trigger that auto-disable; we
+    // request it at runtime from a user gesture (the suspend-toast Settings toggle).
+    optional_permissions: ['notifications'],
     host_permissions: ['<all_urls>'],
     web_accessible_resources: [
       { resources: ['TabFlowV4.png', 'icon-16.png', 'icon-32.png', 'icon-48.png', 'icon-128.png'], matches: ['<all_urls>'] },

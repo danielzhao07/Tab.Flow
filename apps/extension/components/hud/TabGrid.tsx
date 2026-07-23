@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, useLayoutEffect } from 'react';
+import { useRef, useState, useEffect, useLayoutEffect, useMemo } from 'react';
 import type { TabInfo } from '@/lib/types';
 import { GridCard } from './GridCard';
 import type { TabActions } from '@/lib/hooks/useTabActions';
@@ -14,6 +14,8 @@ const GROUP_COLORS: Record<string, string> = {
 
 interface TabGridProps {
   tabs: TabInfo[];
+  /** Lightweight rendering for large tab counts (no thumbnails/animations). */
+  fastMode?: boolean;
   selectedIndex: number;
   selectedTabs: Set<number>;
   bookmarkedUrls: Set<string>;
@@ -32,7 +34,7 @@ const FOLDER_TAB_H_DEFAULT = 26;
 const FOLDER_TAB_H_COMPACT  = 18;
 
 export function TabGrid({
-  tabs, selectedIndex, selectedTabs, bookmarkedUrls, duplicateUrls,
+  tabs, fastMode, selectedIndex, selectedTabs, bookmarkedUrls, duplicateUrls,
   notesMap, actions, onColsComputed, thumbnails, ogImages, closingTabIds, onContextMenuOpen, onEditGroup,
 }: TabGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -151,17 +153,21 @@ export function TabGrid({
     return () => ro.disconnect();
   }, []);
 
-  // Sort: grouped tabs first (by group order), ungrouped last
-  const grouped = tabs.filter((t) => t.groupId);
-  const ungrouped = tabs.filter((t) => !t.groupId);
-  const groupOrder: number[] = [];
-  for (const t of grouped) {
-    if (t.groupId && !groupOrder.includes(t.groupId)) groupOrder.push(t.groupId);
-  }
-  const sortedTabs: TabInfo[] = [
-    ...groupOrder.flatMap((gid) => grouped.filter((t) => t.groupId === gid)),
-    ...ungrouped,
-  ];
+  // Sort: grouped tabs first (by group order), ungrouped last.
+  // Memoized so this O(n) regroup doesn't re-run on every unrelated re-render
+  // (e.g. drag-hover state changes) — matters when there are 100s of tabs.
+  const sortedTabs: TabInfo[] = useMemo(() => {
+    const grouped = tabs.filter((t) => t.groupId);
+    const ungrouped = tabs.filter((t) => !t.groupId);
+    const groupOrder: number[] = [];
+    for (const t of grouped) {
+      if (t.groupId && !groupOrder.includes(t.groupId)) groupOrder.push(t.groupId);
+    }
+    return [
+      ...groupOrder.flatMap((gid) => grouped.filter((t) => t.groupId === gid)),
+      ...ungrouped,
+    ];
+  }, [tabs]);
 
   const N = sortedTabs.length;
   const isCompact = N > 20;
@@ -361,6 +367,7 @@ export function TabGrid({
       <GridCard
         tab={tab}
         index={fi}
+        fastMode={fastMode}
         isSelected={isCardSelected && !isClosing}
         isMultiSelected={selectedTabs.has(tab.tabId)}
         isBookmarked={bookmarkedUrls.has(tab.url)}

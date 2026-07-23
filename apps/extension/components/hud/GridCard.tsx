@@ -11,6 +11,8 @@ const GROUP_COLORS: Record<string, string> = {
 interface GridCardProps {
   tab: TabInfo;
   index: number;
+  /** Lightweight row (favicon + title only, no thumbnail/animation) for big lists. */
+  fastMode?: boolean;
   isSelected: boolean;
   isMultiSelected: boolean;
   isBookmarked: boolean;
@@ -58,7 +60,7 @@ function domainColor(domain: string): string {
 const { Pin: IcoPin, Copy: IcoDuplicate, Window: IcoWindow, Reload: IcoReload, X: IcoClose, Grid: IcoGroup, Bookmark: IcoBookmark, Volume: IcoVolume } = MenuIcons;
 
 export function GridCard({
-  tab, index, isSelected, isMultiSelected, isBookmarked, isDuplicate, note, thumbnail, ogImage,
+  tab, index, fastMode, isSelected, isMultiSelected, isBookmarked, isDuplicate, note, thumbnail, ogImage,
   selectedTabsCount, onSwitch, onClose, onTogglePin, onToggleSelect,
   onDuplicate, onMoveToNewWindow, onReload, onToggleBookmark, onToggleMute,
   onGroupTab, onUngroupTab, onCloseSelected, onGroupSelected, onUngroupSelected, onMoveSelectedToNewWindow,
@@ -213,11 +215,16 @@ export function GridCard({
         aria-label={`${tab.title || getDomain(tab.url)}${tab.isPinned ? ', pinned' : ''}${tab.isAudible ? ', playing audio' : ''}${tab.isMuted ? ', muted' : ''}${isBookmarked ? ', bookmarked' : ''}${isDuplicate ? ', duplicate' : ''}${tab.isDiscarded ? ', suspended' : ''}`}
         className="h-full flex flex-col rounded-xl overflow-hidden cursor-pointer select-none"
         style={{
-          animationName: 'cardIn',
-          animationDuration: '200ms',
-          animationDelay: `${animDelay}ms`,
-          animationFillMode: 'both',
-          animationTimingFunction: 'cubic-bezier(0.16,1,0.3,1)',
+          // Fast mode skips the staggered cardIn animation entirely — hundreds of
+          // simultaneous transform/opacity animations are a top cause of the
+          // "HUD freezes on open" symptom with many tabs.
+          ...(fastMode ? {} : {
+            animationName: 'cardIn',
+            animationDuration: '200ms',
+            animationDelay: `${animDelay}ms`,
+            animationFillMode: 'both',
+            animationTimingFunction: 'cubic-bezier(0.16,1,0.3,1)',
+          }),
           background: isSelected
             ? 'rgba(16,24,46,0.97)'
             : isMultiSelected ? 'rgba(28,28,42,0.96)' : 'rgba(15,15,28,0.92)',
@@ -232,27 +239,33 @@ export function GridCard({
         onClick={handleClick}
         onContextMenu={handleContextMenu}
         onMouseEnter={(e) => {
-          (e.currentTarget as HTMLDivElement).style.transform = 'scale(1.02)';
+          // Skip the scale transform in fast mode — keep the cheap border tint.
+          if (!fastMode) (e.currentTarget as HTMLDivElement).style.transform = 'scale(1.02)';
           if (!isSelected && !isMultiSelected) {
             (e.currentTarget as HTMLDivElement).style.borderColor = 'rgba(255,255,255,0.18)';
           }
         }}
         onMouseLeave={(e) => {
-          (e.currentTarget as HTMLDivElement).style.transform = 'scale(1)';
+          if (!fastMode) (e.currentTarget as HTMLDivElement).style.transform = 'scale(1)';
           (e.currentTarget as HTMLDivElement).style.borderColor = borderColor;
         }}
       >
 
-        {/* Title bar at top */}
+        {/* Title bar. In fast mode it fills the whole card (no thumbnail body). */}
         <div
-          className="flex items-center gap-1.5 px-2.5 py-1.5 shrink-0"
-          style={{ background: 'rgba(0,0,0,0.45)', borderBottom: '1px solid rgba(255,255,255,0.06)' }}
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 ${fastMode ? 'flex-1' : 'shrink-0'}`}
+          style={{
+            background: 'rgba(0,0,0,0.45)',
+            borderBottom: fastMode ? 'none' : '1px solid rgba(255,255,255,0.06)',
+          }}
         >
           {/* Favicon */}
           {tab.faviconUrl && !faviconError ? (
             <img
               src={tab.faviconUrl}
               alt=""
+              loading="lazy"
+              decoding="async"
               className="w-4 h-4 rounded-sm shrink-0"
               onError={() => setFaviconError(true)}
             />
@@ -265,8 +278,11 @@ export function GridCard({
             </div>
           )}
 
-          {/* Title */}
-          <span className={`flex-1 text-[12px] truncate font-medium leading-none ${isActive ? 'text-white' : 'text-white/80'}`}>
+          {/* Title — clamp() lets it shrink slightly on small viewports */}
+          <span
+            className={`flex-1 truncate font-medium leading-none ${isActive ? 'text-white' : 'text-white/80'}`}
+            style={{ fontSize: 'clamp(11px, 1.05vw, 12px)' }}
+          >
             {tab.title || domain}
           </span>
 
@@ -287,18 +303,24 @@ export function GridCard({
           </button>
         </div>
 
-        {/* Screenshot / Fallback */}
+        {/* Screenshot / Fallback. Skipped entirely in fast mode: the thumbnail
+            images are the single biggest decode/layout cost with many tabs. */}
+        {!fastMode && (
         <div className="flex-1 relative overflow-hidden min-h-0">
           {thumbnail ? (
             <img
               src={thumbnail}
               alt=""
+              loading="lazy"
+              decoding="async"
               className="absolute inset-0 w-full h-full object-cover"
             />
           ) : ogImage && !ogImageError ? (
             <img
               src={ogImage}
               alt=""
+              loading="lazy"
+              decoding="async"
               className="absolute inset-0 w-full h-full object-cover"
               onError={() => setOgImageError(true)}
             />
@@ -362,6 +384,7 @@ export function GridCard({
             </div>
           )}
         </div>
+        )}
       </div>
     </>
   );
